@@ -34,10 +34,22 @@ let updatedAt = null;
 let stale = true;
 const failedLogos = new Set();
 
+const readNames = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {});
 const AIRPORTS_KO_PATH = fileURLToPath(new URL('./airports-ko.json', import.meta.url));
-const KO_FETCH_INTERVAL_MS = 60 * 60 * 1000;
-const airportsKo = existsSync(AIRPORTS_KO_PATH) ? JSON.parse(readFileSync(AIRPORTS_KO_PATH, 'utf8')) : {};
-let lastKoFetch = 0;
+const AIRPORTS_LOCAL_PATH = fileURLToPath(new URL('./airports-local.json', import.meta.url));
+const NAME_FETCH_INTERVAL_MS = 60 * 60 * 1000;
+const airportsKo = readNames(AIRPORTS_KO_PATH);
+const airportsLocal = readNames(AIRPORTS_LOCAL_PATH);
+const airportLanguages = {};
+for (const [lang, codes] of Object.entries(JSON.parse(readFileSync(new URL('./airport-languages.json', import.meta.url))))) {
+  for (const code of codes) airportLanguages[code] = lang;
+}
+const NAME_SOURCES = [
+  { lang: 'K', names: airportsKo, path: AIRPORTS_KO_PATH, wanted: () => true },
+  { lang: 'J', names: airportsLocal, path: AIRPORTS_LOCAL_PATH, wanted: (code) => airportLanguages[code] === 'J' },
+  { lang: 'C', names: airportsLocal, path: AIRPORTS_LOCAL_PATH, wanted: (code) => airportLanguages[code] === 'C' },
+];
+const lastNameFetch = {};
 
 async function fetchLogo(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
@@ -90,19 +102,21 @@ async function fetchDay(day, lang = 'E') {
   return rows;
 }
 
-// 공항 이름은 거의 바뀌지 않으므로 호출 한도를 아끼려 처음 보는 공항이 있을 때만 한글로 다시 조회한다.
+// 공항 이름은 거의 바뀌지 않으므로 호출 한도를 아끼려 처음 보는 공항이 있을 때만 해당 언어로 다시 조회한다.
 async function updateAirportNames(dates) {
-  const hasUnknown = items.some((item) => item.airportCode && !airportsKo[item.airportCode]);
-  if (!hasUnknown || Date.now() - lastKoFetch < KO_FETCH_INTERVAL_MS) return;
-  lastKoFetch = Date.now();
-  try {
-    const days = await Promise.all(dates.map((date) => fetchDay(date, 'K')));
-    for (const item of days.flat()) {
-      if (item.airportCode && item.airport) airportsKo[item.airportCode] = item.airport;
+  for (const { lang, names, path, wanted } of NAME_SOURCES) {
+    const hasUnknown = items.some((item) => item.airportCode && wanted(item.airportCode) && !names[item.airportCode]);
+    if (!hasUnknown || Date.now() - (lastNameFetch[lang] ?? 0) < NAME_FETCH_INTERVAL_MS) continue;
+    lastNameFetch[lang] = Date.now();
+    try {
+      const days = await Promise.all(dates.map((date) => fetchDay(date, lang)));
+      for (const item of days.flat()) {
+        if (item.airportCode && item.airport && wanted(item.airportCode)) names[item.airportCode] = item.airport;
+      }
+      writeFileSync(path, `${JSON.stringify(names, null, 2)}\n`);
+    } catch (err) {
+      console.error(`공항명(${lang}) 갱신 실패: ${err.message}`);
     }
-    writeFileSync(AIRPORTS_KO_PATH, `${JSON.stringify(airportsKo, null, 2)}\n`);
-  } catch (err) {
-    console.error(`한글 공항명 갱신 실패: ${err.message}`);
   }
 }
 
@@ -143,7 +157,7 @@ const server = createServer((req, res) => {
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ flights: buildBoard(items, terminal, Date.now(), airportsKo), updatedAt, stale }));
+    res.end(JSON.stringify({ flights: buildBoard(items, terminal, Date.now(), { ko: airportsKo, local: airportsLocal, languages: airportLanguages }), updatedAt, stale }));
   } else {
     res.writeHead(404).end();
   }

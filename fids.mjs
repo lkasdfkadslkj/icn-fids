@@ -35,7 +35,9 @@ export const airlineCodes = (items) => [
   ...new Set(items.map((item) => item.flightId.slice(0, 2)).filter((c) => /^[A-Z0-9]{2}$/.test(c))),
 ];
 
-export function buildBoard(items, terminal, nowMs, airportsKo = {}) {
+const LOCAL_LANG_TAGS = { J: 'ja', C: 'zh' };
+
+export function buildBoard(items, terminal, nowMs, { ko = {}, local = {}, languages = {} } = {}) {
   const codeshares = new Map();
   for (const item of items) {
     if (item.codeshare !== 'Slave') continue;
@@ -62,7 +64,9 @@ export function buildBoard(items, terminal, nowMs, airportsKo = {}) {
       flight: spaced(item.flightId),
       codeshare: codeshares.get(`${item.flightId}|${item.scheduleDateTime}`) ?? '',
       to: item.airport ?? '',
-      toKo: airportsKo[item.airportCode] ?? item.airport ?? '',
+      toKo: ko[item.airportCode] ?? item.airport ?? '',
+      toLocal: local[item.airportCode] ?? '',
+      toLocalLang: LOCAL_LANG_TAGS[languages[item.airportCode]] ?? '',
       counters: item.chkinrange ?? '',
       status: statusLabel(item.remark),
     }));

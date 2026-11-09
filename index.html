@@ -6,7 +6,7 @@
 <title>ICN Departures</title>
 <style>
   :root {
-    --bar: #1668c7;
+    --bar: #338be9;
     --panel: #0a1a2e;
     --row-a: #0f2a42;
     --row-b: #123a52;
@@ -14,7 +14,7 @@
     --text: #f4f8fc;
     --muted: #9db4c9;
     --amber: #ffc94d;
-    --clock: #58c8ff;
+    --seg-off: rgba(10, 56, 130, .38);
     --alert: #e8533f;
     --squeeze: .9;
   }
@@ -27,37 +27,46 @@
     display: flex;
     flex-direction: column;
   }
+  /* 위쪽 모니터에서 뺀 하단 띠 높이만큼 바가 커지고, 안의 요소도 같은 비율로 커진다. */
   header {
-    height: 64px;
+    height: calc(64px * var(--bar-scale, 1));
     flex: none;
     display: flex;
     align-items: center;
-    gap: 20px;
-    padding: 0 16px;
+    gap: calc(20px * var(--bar-scale, 1));
+    padding: 0 calc(16px * var(--bar-scale, 1));
     background: var(--bar);
   }
-  h1 { min-width: 5.6em; margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .01em; } /* 언어가 바뀌어도 옆의 스위치가 움직이지 않게 한다 */
-  nav { display: flex; gap: 6px; }
-  nav a {
-    padding: 4px 12px;
-    border-radius: 4px;
-    color: var(--text);
-    font-size: 15px;
-    font-weight: 600;
-    text-decoration: none;
-  }
-  nav a[aria-current="page"] { background: var(--panel); }
-  .lang-switch { display: flex; gap: 2px; padding: 2px; border-radius: 6px; background: rgba(5, 13, 24, .28); }
-  .lang-switch button { padding: 4px 10px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
-  .lang-switch button[aria-pressed="true"] { background: var(--panel); }
-  #foot { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-  #foot.stale { color: var(--alert); }
-  #clock {
-    color: var(--clock);
-    font-size: 36px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
+  header > * { zoom: var(--bar-scale, 1); }
+  .brand { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 700; }
+  /* 크기와 간격은 실제 전광판 사진에서 바 높이 대비로 쟀다. */
+  .brand-icon { flex: none; width: 46px; height: 46px; }
+  .brand-ko { font-size: 31px; letter-spacing: .02em; }
+  .brand-sub { display: flex; flex-direction: column; margin-left: -2px; line-height: 1.05; }
+  .brand-cjk { margin-bottom: 2px; padding-bottom: 2px; border-bottom: 1px solid rgba(255, 255, 255, .85); font-size: 18px; font-weight: 600; }
+  .brand-en { font-size: 23.5px; font-weight: 500; }
+  header { cursor: pointer; }
+  header:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+  #settings { width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+  #settings::backdrop { background: rgba(5, 13, 24, .6); }
+  .settings-body { display: flex; flex-direction: column; gap: 18px; padding: 20px; }
+  .settings-head { display: flex; align-items: center; justify-content: space-between; }
+  .settings-head h2 { margin: 0; font-size: 20px; font-weight: 700; }
+  #settings-close { width: 32px; height: 32px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 18px; cursor: pointer; }
+  #settings-close:hover { background: var(--row-b); }
+  .setting { display: flex; flex-direction: column; gap: 8px; }
+  .setting-label { color: var(--muted); font-size: 14px; font-weight: 600; }
+  .segmented { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--row-a); }
+  .segmented button { flex: 1; padding: 8px 6px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .segmented button[aria-pressed="true"] { background: #1668c7; }
+  #foot { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #foot.stale { color: var(--amber); }
+  #clock { display: flex; align-items: center; gap: 4px; height: 38px; margin-left: auto; margin-right: 10px; }
+  .seg-digit { display: block; height: 100%; }
+  .seg-digit polygon { fill: var(--seg-off); }
+  .seg-digit polygon.on { fill: #fff; }
+  .seg-colon { display: flex; flex-direction: column; gap: 10px; margin: 0 4px; }
+  .seg-colon i { width: 4px; height: 4px; background: var(--seg-off); }
   main {
     flex: 1;
     min-height: 0;
@@ -67,9 +76,9 @@
     padding: 6px;
   }
   /* 표 안의 크기는 모두 --row(행 높이)의 배수다. 비율은 실제 FIDS 사진에서 쟀다. */
-  .column { flex: none; display: flex; flex-direction: column; gap: 6px; font-family: "Helvetica Neue", Helvetica, Arial, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
-  .column-head { margin-bottom: -6px; }
+  .column { flex: none; display: flex; flex-direction: column; font-family: "Helvetica Neue", Helvetica, Arial, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
   .monitor { display: flex; flex-direction: column; background: var(--panel); overflow: hidden; }
+  .monitor.flip { --row-a: #123a52; --row-b: #0f2a42; } /* 위 모니터의 줄무늬를 끊김 없이 이어 받는다 */
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   th, td { padding: 0 calc(var(--row) * .13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
   th { height: var(--head); color: #fff; font-size: calc(var(--row) * .6); font-weight: 400; text-align: center; }
@@ -90,6 +99,7 @@
   .squeeze { display: block; width: calc(100% / var(--squeeze)); overflow: hidden; text-overflow: ellipsis; }
   .squeeze-inline { display: inline-block; vertical-align: middle; }
   .squeeze.sliding { text-overflow: clip; }
+  html[data-phase="local"] [data-local] { --squeeze: 1; }
   html[lang="ko"] [data-ko] { --squeeze: 1; } /* 한글은 전광판에서도 압축하지 않는다 */  .chip { display: block; height: calc(var(--row) * .9); line-height: calc(var(--row) * .9); background: var(--alert); color: #fff; text-align: center; }
   .tile { display: inline-flex; align-items: center; justify-content: center; width: calc(var(--row) * 1.53); height: calc(var(--row) * .87); margin-right: calc(var(--row) * .13); border-radius: 2px; overflow: hidden; vertical-align: middle; }
   .tile img { display: block; }
@@ -114,45 +124,78 @@
   }
   @media (max-width: 520px) {
     header { gap: 8px; padding: 0 8px; }
-    h1 { font-size: 18px; }
-    nav a, .lang-switch button { padding: 4px 6px; font-size: 13px; }
-    #foot:not(.stale) { display: none; }
-    #clock { margin-left: auto; font-size: 22px; }
+    .brand-icon { width: 30px; height: 30px; }
+    #clock { margin-right: 0; height: 25px; gap: 2px; }
+    .seg-colon { gap: 6px; margin: 0 2px; }
+    .seg-colon i { width: 3px; height: 3px; }
   }
 </style>
 </head>
 <body>
-<header>
-  <h1 data-en="Departures" data-ko="출발">출발</h1>
-  <nav>
-    <a href="?t=T1" data-t="T1">T1</a>
-    <a href="?t=T2" data-t="T2">T2</a>
-  </nav>
-  <div class="lang-switch" role="group" aria-label="표시 언어">
-    <button type="button" data-mode="auto">자동</button>
-    <button type="button" data-mode="ko">한글</button>
-    <button type="button" data-mode="en">ENG</button>
-  </div>
-  <div id="foot"></div>
+<header role="button" tabindex="0" aria-haspopup="dialog" aria-label="설정 열기">
+  <h1 class="brand" aria-label="출발 Departures">
+    <svg class="brand-icon" viewBox="0 0 48 48" aria-hidden="true">
+      <rect x="2" y="2" width="44" height="44" rx="7" fill="none" stroke="#fff" stroke-width="2.5"/>
+      <g fill="#fff" transform="rotate(-20 24 22)">
+        <path d="M8 22c0-1.3 1-2.3 2.3-2.3H34c3.4 0 6.5 1 6.5 2.3s-3.1 2.3-6.5 2.3H10.300C9 24.300 8 23.300 8 22z"/>
+        <path d="M23 20.500 18 9.500h3.700l10 11z"/>
+        <path d="M23 23.500 19 33h3.300l8.700-9.500z"/>
+        <path d="M10.500 20.500 8.500 14.500h2.800l4.700 6z"/>
+      </g>
+      <path d="M10 38.500h28" stroke="#fff" stroke-width="2.500" stroke-linecap="round"/>
+    </svg>
+    <span class="brand-ko" lang="ko">출발</span>
+    <span class="brand-sub">
+      <span class="brand-cjk"><span lang="zh-Hans">出发</span> <span lang="ja">出発</span></span>
+      <span class="brand-en" lang="en">Departures</span>
+    </span>
+  </h1>
   <div id="clock"></div>
 </header>
 <main id="board"></main>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="settings-body">
+    <div class="settings-head">
+      <h2 id="settings-title">설정</h2>
+      <button type="button" id="settings-close" aria-label="닫기">✕</button>
+    </div>
+    <div class="setting">
+      <span class="setting-label">터미널</span>
+      <div class="segmented" role="group" aria-label="터미널">
+        <button type="button" data-terminal="T1">T1</button>
+        <button type="button" data-terminal="T2">T2</button>
+      </div>
+    </div>
+    <div class="setting">
+      <span class="setting-label">표시 언어</span>
+      <div class="segmented lang-switch" role="group" aria-label="표시 언어">
+        <button type="button" data-mode="auto">자동</button>
+        <button type="button" data-mode="ko">한글</button>
+        <button type="button" data-mode="en">ENG</button>
+        <button type="button" data-mode="local">현지어</button>
+      </div>
+    </div>
+    <div class="setting">
+      <span class="setting-label">최근 업데이트</span>
+      <span id="foot">--:--</span>
+    </div>
+  </div>
+</dialog>
 <script>
-  const terminal = new URLSearchParams(location.search).get('t') === 'T1' ? 'T1' : 'T2';
-  document.querySelector(`nav a[data-t="${terminal}"]`).setAttribute('aria-current', 'page');
+  let terminal = new URLSearchParams(location.search).get('t') === 'T1' ? 'T1' : 'T2';
 
   const COLUMNS = [
     ['Time', '예정', '7%'], ['New', '변경', '7%'], ['Flight', '운항편', '17%'], ['Codeshare', '공동운항', '17%'],
     ['To', '도착지', '28%'], ['Counters', '체크인', '13%'], ['Status', '현황', '11%'],
   ];
-  const STATUS_KO = { 'Go To Gate': '탑승준비', Delayed: '지연' };
-  const LANG_SECONDS = { ko: 15, en: 10 };
-  const SLIDE_WAIT_MS = 3000, SLIDE_HOLD_MS = 3000;
+  const STATUS_KO = { 'Go To Gate': '탑승준비', Delayed: '지연' };  const LANG_ORDER = ['ko', 'en', 'local'];
+  const LANG_SECONDS = { ko: 8, en: 8, local: 8 };
+  const SLIDE_EM_PER_SECOND = 3.5;
   const LOGO_VERSION = 6; // 로고 파일을 교체하면 올려서 브라우저 캐시를 무효화한다
   const TILE_W = 44, TILE_H = 25, LOGO_FILL = 0.84;
   // 실제 FIDS는 16:9 모니터 한 대에 14행과 0.74행 높이의 하단 띠가 들어간다.
   const STRIP_ROWS = 0.74, ROW_RATIO = (9 / 16) / (14 + STRIP_ROWS);
-  const GAP = 6, HEAD_ROWS = 0.92, CHROME_H = 64 + 12, NARROW_MIN = 700;
+  const GAP = 6, HEAD_ROWS = 0.92, BAR_H = 64, CHROME_H = BAR_H + 12, NARROW_MIN = 700;
 
   const board = document.getElementById('board');
   const foot = document.getElementById('foot');
@@ -161,8 +204,7 @@
   let connectionLost = false;
   let lang = 'ko';
   let langTimer = null;
-  let currentMode = 'auto';
-  let englishStartedAt = 0;
+  let slideStartedAt = 0;
   let marquees = [];
 
   function squeezed(text) {
@@ -173,10 +215,20 @@
   }
 
   // 언어 전환 때 표를 다시 그리지 않도록 두 언어의 글자를 요소에 함께 담아 둔다.
-  function localized(en, ko) {
-    const span = squeezed(lang === 'ko' ? ko : en);
+  function textFor(dataset, phase) {
+    if (phase === 'ko') return dataset.ko;
+    return (phase === 'local' && dataset.local) || dataset.en;
+  }
+
+  function localized(en, ko, local, localLang) {
+    const span = squeezed('');
     span.dataset.en = en;
     span.dataset.ko = ko;
+    if (local) {
+      span.dataset.local = local;
+      span.lang = localLang;
+    }
+    span.textContent = textFor(span.dataset, lang);
     return span;
   }
 
@@ -286,7 +338,7 @@
       status.append(localized(f.status, STATUS_KO[f.status] ?? ''));
     }
     const to = document.createElement('td');
-    to.append(localized(f.to, f.toKo));
+    to.append(localized(f.to, f.toKo, f.toLocal, f.toLocalLang));
     tr.append(cell(f.time, 'time'), cell(f.new, 'new'), flightCell(f.flight), flightCell(f.codeshare), to, cell(f.counters, 'counters'), status);
     return tr;
   }
@@ -318,7 +370,7 @@
     return table;
   }
 
-  function monitor(flights, page, height) {
+  function monitor(flights, page, height, hasStrip = true) {
     const section = document.createElement('section');
     section.className = 'monitor';
     if (height) section.style.height = `${height}px`;
@@ -326,14 +378,17 @@
     const tbody = document.createElement('tbody');
     tbody.append(...flights.map(row));
     table.append(tbody);
-    const strip = document.createElement('div');
-    strip.className = 'strip';
-    const pageNumber = document.createElement('span');
-    pageNumber.textContent = page;
-    const time = document.createElement('span');
-    time.className = 'strip-time';
-    strip.append(pageNumber, time);
-    section.append(table, strip);
+    section.append(table);
+    if (hasStrip) {
+      const strip = document.createElement('div');
+      strip.className = 'strip';
+      const pageNumber = document.createElement('span');
+      pageNumber.textContent = page;
+      const time = document.createElement('span');
+      time.className = 'strip-time';
+      strip.append(pageNumber, time);
+      section.append(strip);
+    }
     return section;
   }
 
@@ -346,6 +401,10 @@
     element.style.setProperty('--head', `${rowH * HEAD_ROWS}px`);
     element.append(columnHead(), ...monitors);
     return element;
+  }
+
+  function setBarScale(scale) {
+    document.documentElement.style.setProperty('--bar-scale', scale);
   }
 
   // 창을 16:9 모니터 칸으로 나눈다. 칸이 16:9보다 세로로 길면 빈 공간 대신 행을 더 넣는다.
@@ -363,12 +422,18 @@
     // 머리글 높이가 행 높이를 따라가므로, 머리글 없이 한 번 잰 행 높이로 자리를 잡는다.
     const { stacks, cellH, width, rowH } = measure(measure(0).rowH * HEAD_ROWS);
     const rows = Math.max(1, Math.floor(cellH / rowH - STRIP_ROWS + 1e-6));
+    // 하단 띠는 열마다 맨 아래 모니터에만 있고 위아래 모니터 사이 간격도 없다. 빠진 높이는 행 대신 상단 바에 준다.
+    const stripH = rowH * STRIP_ROWS;
+    setBarScale((BAR_H + (stacks - 1) * (stripH + GAP)) / BAR_H);
     const columns = [];
     for (let c = 0; c < cols; c++) {
       const monitors = [];
       for (let s = 0; s < stacks; s++) {
-        const page = c * stacks + s;
-        monitors.push(monitor(data.flights.slice(page * rows, (page + 1) * rows), page + 1, rowH * (rows + STRIP_ROWS)));
+        const offset = (c * stacks + s) * rows;
+        const isBottom = s === stacks - 1;
+        const section = monitor(data.flights.slice(offset, offset + rows), c + 1, rowH * rows + (isBottom ? stripH : 0), isBottom);
+        section.classList.toggle('flip', offset % 2 === 1);
+        monitors.push(section);
       }
       columns.push(column(width, rowH, monitors));
     }
@@ -377,6 +442,7 @@
 
   function render() {
     if (!data) return;
+    setBarScale(1);
     if (!data.flights.length) {
       const empty = document.createElement('div');
       empty.className = 'empty';
@@ -390,76 +456,66 @@
     }
     updateClock();
     updateFoot();
-    if (lang === 'en') startMarquee();
+    if (lang !== 'ko') startMarquee();
   }
 
   function stopMarquee() {
-    for (const { element, animation, timer } of marquees) {
+    for (const { element, animation } of marquees) {
       animation.cancel();
-      clearTimeout(timer);
       element.classList.remove('sliding');
     }
     marquees = [];
   }
 
-  // 칸을 넘치는 영문은 영어 표시 3초 뒤 왼쪽으로 밀어 끝까지 보여 준다.
-  // 데이터 갱신으로 표를 다시 그려도 끊기지 않도록 영어 표시 시작 시각을 기준으로 이어 간다.
+  // 칸을 넘치는 글자는 칸 오른쪽 밖에서 들어와 왼쪽 밖으로 빠져나가기를 반복한다.
+  // 영어→현지어 전환과 데이터 갱신에도 끊기지 않도록 시작 시각을 기준으로 진행 위치를 이어 간다.
   function startMarquee() {
     stopMarquee();
-    const elapsed = performance.now() - englishStartedAt;
+    const elapsed = performance.now() - slideStartedAt;
     for (const element of document.querySelectorAll('.squeeze[data-en]')) {
-      const overflow = element.scrollWidth - element.clientWidth;
-      if (overflow <= 0) continue;
+      const textWidth = element.scrollWidth;
+      const boxWidth = element.clientWidth;
+      if (textWidth <= boxWidth) continue;
       const em = parseFloat(getComputedStyle(element).fontSize);
-      const distance = overflow + em * 0.3;
-      const slideMs = Math.min(Math.max((distance / (em * 3)) * 1000, 1500), 6000);
-      const totalMs = SLIDE_WAIT_MS + slideMs + SLIDE_HOLD_MS;
       const animation = element.animate(
-        [
-          { textIndent: '0px', offset: 0 },
-          { textIndent: '0px', offset: SLIDE_WAIT_MS / totalMs },
-          { textIndent: `${-distance}px`, offset: (SLIDE_WAIT_MS + slideMs) / totalMs },
-          { textIndent: `${-distance}px`, offset: 1 },
-        ],
-        { duration: totalMs, fill: 'both', iterations: currentMode === 'en' ? Infinity : 1 },
+        [{ textIndent: `${boxWidth}px` }, { textIndent: `${-textWidth}px` }],
+        { duration: ((boxWidth + textWidth) / (em * SLIDE_EM_PER_SECOND)) * 1000, iterations: Infinity },
       );
       animation.currentTime = elapsed;
-      const timer = setTimeout(() => element.classList.add('sliding'), Math.max(0, SLIDE_WAIT_MS - elapsed));
-      marquees.push({ element, animation, timer });
+      element.classList.add('sliding');
+      marquees.push({ element, animation });
     }
   }
 
   function updateFoot() {
-    const text = (en, ko) => (lang === 'ko' ? ko : en);
     if (connectionLost) {
       foot.className = 'stale';
-      foot.textContent = text('Connection lost', '연결 끊김');
+      foot.textContent = '연결 끊김';
     } else if (data) {
       const updated = data.updatedAt ? kstTime.format(data.updatedAt) : '--:--';
       foot.className = data.stale ? 'stale' : '';
-      foot.textContent = data.stale
-        ? text(`Update failed · last data ${updated}`, `갱신 실패 · 마지막 데이터 ${updated}`)
-        : text(`Updated ${updated}`, `갱신 ${updated}`);
+      foot.textContent = data.stale ? `갱신 실패 · 마지막 데이터 ${updated}` : updated;
     }
   }
 
   function setLang(next) {
     stopMarquee();
+    const fromKorean = lang === 'ko';
     lang = next;
-    document.documentElement.lang = next;
+    document.documentElement.lang = next === 'ko' ? 'ko' : 'en';
+    document.documentElement.dataset.phase = next;
     for (const element of document.querySelectorAll('[data-ko]')) {
-      element.textContent = next === 'ko' ? element.dataset.ko : element.dataset.en;
+      element.textContent = textFor(element.dataset, next);
     }
     updateFoot();
-    if (next === 'en') {
-      englishStartedAt = performance.now();
+    if (next !== 'ko') {
+      if (fromKorean) slideStartedAt = performance.now();
       startMarquee();
     }
   }
 
   // 자동 모드는 한글과 영문을 번갈아 표시한다. 한글이나 ENG를 고르면 해당 언어로 고정한다.
   function setMode(mode) {
-    currentMode = mode;
     clearTimeout(langTimer);
     for (const button of document.querySelectorAll('.lang-switch button')) {
       button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
@@ -471,7 +527,7 @@
     setLang('ko');
     const advance = () => {
       langTimer = setTimeout(() => {
-        setLang(lang === 'ko' ? 'en' : 'ko');
+        setLang(LANG_ORDER[(LANG_ORDER.indexOf(lang) + 1) % LANG_ORDER.length]);
         advance();
       }, LANG_SECONDS[lang] * 1000);
     };
@@ -479,11 +535,14 @@
   }
 
   async function load() {
+    const requested = terminal;
     try {
       await tilesReady;
-      const res = await fetch(`/api/flights?t=${terminal}`);
+      const res = await fetch(`/api/flights?t=${requested}`);
       if (!res.ok) throw new Error(res.status);
-      data = await res.json();
+      const body = await res.json();
+      if (requested !== terminal) return; // 응답을 기다리는 사이 터미널이 바뀌면 버린다
+      data = body;
       connectionLost = false;
       render();
     } catch {
@@ -492,19 +551,91 @@
     }
   }
 
+  function setTerminal(next) {
+    terminal = next;
+    history.replaceState(null, '', `?t=${next}`);
+    for (const button of document.querySelectorAll('[data-terminal]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.terminal === next));
+    }
+    load();
+  }
+
+  // 7-세그먼트 시계. 획 순서는 위, 오른쪽 위, 오른쪽 아래, 아래, 왼쪽 아래, 왼쪽 위, 가운데다.
+  const SEGMENT_POINTS = [
+    '4,0 56,0 46,12 14,12',
+    '60,5 60,43 54,48 49,43 49,15',
+    '54,52 60,57 60,95 49,85 49,57',
+    '14,88 46,88 56,100 4,100',
+    '0,57 6,52 11,57 11,85 0,95',
+    '0,5 11,15 11,43 6,48 0,43',
+    '14,44 46,44 52,50 46,56 14,56 8,50',
+  ];
+  const SEGMENT_NAMES = 'abcdefg';
+  const DIGIT_SEGMENTS = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
+  const clockDigits = [];
+
+  function sevenSegmentDigit() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'seg-digit');
+    svg.setAttribute('viewBox', '0 0 60 100');
+    svg.setAttribute('aria-hidden', 'true');
+    const segments = SEGMENT_POINTS.map((points) => {
+      const polygon = document.createElementNS(svgNS, 'polygon');
+      polygon.setAttribute('points', points);
+      svg.append(polygon);
+      return polygon;
+    });
+    clockDigits.push(segments);
+    return svg;
+  }
+
+  function buildClock() {
+    const colon = document.createElement('div');
+    colon.className = 'seg-colon';
+    colon.append(document.createElement('i'), document.createElement('i'));
+    document.getElementById('clock').append(sevenSegmentDigit(), sevenSegmentDigit(), colon, sevenSegmentDigit(), sevenSegmentDigit());
+  }
+
+  function showClockDigits(hhmm) {
+    [...hhmm.replace(':', '')].forEach((digit, i) => {
+      clockDigits[i].forEach((segment, s) => {
+        segment.classList.toggle('on', DIGIT_SEGMENTS[digit].includes(SEGMENT_NAMES[s]));
+      });
+    });
+  }
+
   function updateClock() {
     const now = kstTime.format(Date.now());
-    document.getElementById('clock').textContent = now;
+    showClockDigits(now);
+    document.getElementById('clock').setAttribute('aria-label', now);
     for (const element of document.querySelectorAll('.strip-time')) element.textContent = now;
   }
 
   for (const button of document.querySelectorAll('.lang-switch button')) {
     button.addEventListener('click', () => setMode(button.dataset.mode));
   }
+  for (const button of document.querySelectorAll('[data-terminal]')) {
+    button.addEventListener('click', () => setTerminal(button.dataset.terminal));
+  }
 
+  const settings = document.getElementById('settings');
+  const bar = document.querySelector('header');
+  bar.addEventListener('click', () => settings.showModal());
+  bar.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    settings.showModal();
+  });
+  settings.addEventListener('click', (event) => {
+    if (event.target === settings) settings.close();
+  });
+  document.getElementById('settings-close').addEventListener('click', () => settings.close());
+
+  buildClock();
   updateClock();
   setMode('auto');
-  load();
+  setTerminal(terminal);
   setInterval(updateClock, 1000);
   setInterval(load, 30_000);
   addEventListener('resize', render);
