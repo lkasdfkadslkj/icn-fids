@@ -1,0 +1,22 @@
+{
+  "OZ": { "bg": "#fff8ee" },
+  "LJ": { "bg": "#e9e33c" },
+  "RS": { "bg": "#3cbfa4" },
+  "BX": { "source": "avs", "bg": "#1f6fd1", "white": true },
+  "DL": { "source": "avs", "bg": "#fff8ee" },
+  "WS": { "source": "avs", "bg": "#12a08e", "white": true },
+  "EY": { "source": "avs", "bg": "#c9a45c", "white": true },
+  "VS": { "source": "avs", "bg": "#d9232e", "white": true },
+  "TG": { "bg": "#5b2a86" },
+  "VN": { "bg": "#fbf3de" },
+  "UA": { "source": "avs" },
+  "AC": { "source": "avs" },
+  "LA": { "source": "avs", "bg": "#2a1a8a", "white": true },
+  "AM": { "source": "avs", "bg": "#14284b", "white": true },
+  "HO": { "source": "avs", "bg": "#5a1530" },
+  "AA": { "source": "avs" },
+  "KQ": { "source": "kiwi" },
+  "SQ": { "source": "avs", "bg": "#00266b", "lightenDark": true },
+  "NX": { "source": "avs" },
+  "YP": { "source": "avs" }
+}

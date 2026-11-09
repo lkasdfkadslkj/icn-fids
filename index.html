@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ICN Departures</title>
+<style>
+  :root {
+    --bar: #1668c7;
+    --panel: #0a1a2e;
+    --row-a: #0f2a42;
+    --row-b: #123a52;
+    --line: #27496a;
+    --text: #f4f8fc;
+    --muted: #9db4c9;
+    --amber: #ffc94d;
+    --clock: #58c8ff;
+    --alert: #e8533f;
+    --squeeze: .9;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #050d18;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    height: 64px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 0 16px;
+    background: var(--bar);
+  }
+  h1 { min-width: 5.6em; margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .01em; } /* 언어가 바뀌어도 옆의 스위치가 움직이지 않게 한다 */
+  nav { display: flex; gap: 6px; }
+  nav a {
+    padding: 4px 12px;
+    border-radius: 4px;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  nav a[aria-current="page"] { background: var(--panel); }
+  .lang-switch { display: flex; gap: 2px; padding: 2px; border-radius: 6px; background: rgba(5, 13, 24, .28); }
+  .lang-switch button { padding: 4px 10px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .lang-switch button[aria-pressed="true"] { background: var(--panel); }
+  #foot { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  #foot.stale { color: var(--alert); }
+  #clock {
+    color: var(--clock);
+    font-size: 36px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px;
+  }
+  /* 표 안의 크기는 모두 --row(행 높이)의 배수다. 비율은 실제 FIDS 사진에서 쟀다. */
+  .column { flex: none; display: flex; flex-direction: column; gap: 6px; font-family: "Helvetica Neue", Helvetica, Arial, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  .column-head { margin-bottom: -6px; }
+  .monitor { display: flex; flex-direction: column; background: var(--panel); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { padding: 0 calc(var(--row) * .13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+  th { height: var(--head); color: #fff; font-size: calc(var(--row) * .6); font-weight: 400; text-align: center; }
+  td {
+    height: var(--row);
+    font-size: calc(var(--row) * .58);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  tbody tr:nth-child(odd) { background: var(--row-a); }
+  tbody tr:nth-child(even) { background: var(--row-b); }
+  .time, .new { --squeeze: .915; font-size: calc(var(--row) * .62); text-align: center; }
+  .new { color: var(--amber); }
+  .counters { color: var(--amber); text-align: center; }
+  .status { padding: 0; color: #fff; text-align: center; }
+  /* 실제 전광판 글자는 높이는 같고 폭만 약 10% 좁다. 폭을 되돌려 잡아 칸 안을 그대로 채운다. */
+  .squeeze, .squeeze-inline { transform: scaleX(var(--squeeze)); transform-origin: left center; }
+  .squeeze { display: block; width: calc(100% / var(--squeeze)); overflow: hidden; text-overflow: ellipsis; }
+  .squeeze-inline { display: inline-block; vertical-align: middle; }
+  .squeeze.sliding { text-overflow: clip; }
+  html[lang="ko"] [data-ko] { --squeeze: 1; } /* 한글은 전광판에서도 압축하지 않는다 */  .chip { display: block; height: calc(var(--row) * .9); line-height: calc(var(--row) * .9); background: var(--alert); color: #fff; text-align: center; }
+  .tile { display: inline-flex; align-items: center; justify-content: center; width: calc(var(--row) * 1.53); height: calc(var(--row) * .87); margin-right: calc(var(--row) * .13); border-radius: 2px; overflow: hidden; vertical-align: middle; }
+  .tile img { display: block; }
+  .strip {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--strip);
+    margin-top: auto;
+    background: #000;
+    font-size: calc(var(--strip) * .7);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .strip-time { position: absolute; right: calc(var(--row) * .4); color: var(--amber); transform: scaleX(var(--squeeze)); transform-origin: right center; }
+  .empty { padding: 24px 16px; color: var(--muted); font-size: 17px; }
+  @media (max-width: 999px) {
+    html, body { height: auto; }
+    main { justify-content: flex-start; overflow-x: auto; }
+  }
+  @media (max-width: 520px) {
+    header { gap: 8px; padding: 0 8px; }
+    h1 { font-size: 18px; }
+    nav a, .lang-switch button { padding: 4px 6px; font-size: 13px; }
+    #foot:not(.stale) { display: none; }
+    #clock { margin-left: auto; font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 data-en="Departures" data-ko="출발">출발</h1>
+  <nav>
+    <a href="?t=T1" data-t="T1">T1</a>
+    <a href="?t=T2" data-t="T2">T2</a>
+  </nav>
+  <div class="lang-switch" role="group" aria-label="표시 언어">
+    <button type="button" data-mode="auto">자동</button>
+    <button type="button" data-mode="ko">한글</button>
+    <button type="button" data-mode="en">ENG</button>
+  </div>
+  <div id="foot"></div>
+  <div id="clock"></div>
+</header>
+<main id="board"></main>
+<script>
+  const terminal = new URLSearchParams(location.search).get('t') === 'T1' ? 'T1' : 'T2';
+  document.querySelector(`nav a[data-t="${terminal}"]`).setAttribute('aria-current', 'page');
+
+  const COLUMNS = [
+    ['Time', '예정', '7%'], ['New', '변경', '7%'], ['Flight', '운항편', '17%'], ['Codeshare', '공동운항', '17%'],
+    ['To', '도착지', '28%'], ['Counters', '체크인', '13%'], ['Status', '현황', '11%'],
+  ];
+  const STATUS_KO = { 'Go To Gate': '탑승준비', Delayed: '지연' };
+  const LANG_SECONDS = { ko: 15, en: 10 };
+  const SLIDE_WAIT_MS = 3000, SLIDE_HOLD_MS = 3000;
+  const LOGO_VERSION = 6; // 로고 파일을 교체하면 올려서 브라우저 캐시를 무효화한다
+  const TILE_W = 44, TILE_H = 25, LOGO_FILL = 0.84;
+  // 실제 FIDS는 16:9 모니터 한 대에 14행과 0.74행 높이의 하단 띠가 들어간다.
+  const STRIP_ROWS = 0.74, ROW_RATIO = (9 / 16) / (14 + STRIP_ROWS);
+  const GAP = 6, HEAD_ROWS = 0.92, CHROME_H = 64 + 12, NARROW_MIN = 700;
+
+  const board = document.getElementById('board');
+  const foot = document.getElementById('foot');
+  const kstTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  let data = null;
+  let connectionLost = false;
+  let lang = 'ko';
+  let langTimer = null;
+  let currentMode = 'auto';
+  let englishStartedAt = 0;
+  let marquees = [];
+
+  function squeezed(text) {
+    const span = document.createElement('span');
+    span.className = 'squeeze';
+    span.textContent = text;
+    return span;
+  }
+
+  // 언어 전환 때 표를 다시 그리지 않도록 두 언어의 글자를 요소에 함께 담아 둔다.
+  function localized(en, ko) {
+    const span = squeezed(lang === 'ko' ? ko : en);
+    span.dataset.en = en;
+    span.dataset.ko = ko;
+    return span;
+  }
+
+  function cell(text, className) {
+    const td = document.createElement('td');
+    td.append(squeezed(text));
+    if (className) td.className = className;
+    return td;
+  }
+
+  const tiles = new Map();
+  let tileConfig = {};
+  const tilesReady = fetch('/tiles.json').then((r) => r.json()).then((c) => { tileConfig = c; }).catch(() => {});
+
+  // 원본의 배경과 여백을 걷어내고 그림만 잘라 항공사마다 같은 크기로 타일에 앉힌다.
+  function buildTile(code, img) {
+    const style = tileConfig[code] ?? {};
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const image = ctx.getImageData(0, 0, w, h);
+    const px = image.data;
+
+    const inset = Math.round(w * 0.12); // 둥근 모서리를 피해서 배경색을 읽는다
+    const corner = (inset * w + inset) * 4;
+    const [r, g, b] = px.slice(corner, corner + 3);
+    const opaque = px[corner + 3] >= 128;
+
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4;
+        if (opaque) {
+          const distance = Math.abs(px[p] - r) + Math.abs(px[p + 1] - g) + Math.abs(px[p + 2] - b);
+          px[p + 3] = Math.min(px[p + 3], distance * 4);
+        }
+        if (style.white || (style.lightenDark && Math.max(px[p], px[p + 1], px[p + 2]) < 140)) {
+          px[p] = px[p + 1] = px[p + 2] = 255;
+        }
+        if (px[p + 3] > 96) {
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+      }
+    }
+    const bg = style.bg ?? (opaque ? `rgb(${r},${g},${b})` : '#fff');
+    if (maxX < 0) return { bg, src: img.src, width: TILE_W, height: TILE_H };
+
+    ctx.putImageData(image, 0, 0);
+    const cropW = maxX - minX + 1, cropH = maxY - minY + 1;
+    const crop = document.createElement('canvas');
+    crop.width = cropW;
+    crop.height = cropH;
+    crop.getContext('2d').drawImage(canvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+    const fit = Math.min(TILE_W / cropW, TILE_H / cropH) * LOGO_FILL * (style.scale ?? 1);
+    return { bg, src: crop.toDataURL(), width: cropW * fit, height: cropH * fit };
+  }
+
+  function flightCell(id) {
+    const td = document.createElement('td');
+    if (!id) return td;
+    const code = id.slice(0, 2);
+    const tile = document.createElement('span');
+    tile.className = 'tile';
+    const logo = document.createElement('img');
+    logo.alt = '';
+    const apply = ({ bg, src, width, height }) => {
+      tile.style.background = bg;
+      logo.src = src;
+      logo.style.width = `${(width / TILE_W) * 100}%`;
+      logo.style.height = `${(height / TILE_H) * 100}%`;
+    };
+    if (tiles.has(code)) {
+      apply(tiles.get(code));
+    } else {
+      const source = new Image();
+      source.onload = () => {
+        if (!tiles.has(code)) tiles.set(code, buildTile(code, source));
+        apply(tiles.get(code));
+      };
+      source.onerror = () => { tile.style.visibility = 'hidden'; };
+      source.src = `/logos/${code}.png?v=${LOGO_VERSION}`;
+    }
+    tile.append(logo);
+    const label = document.createElement('span');
+    label.className = 'squeeze-inline';
+    label.textContent = id;
+    td.append(tile, label);
+    return td;
+  }
+
+  function row(f) {
+    const tr = document.createElement('tr');
+    const status = document.createElement('td');
+    status.className = 'status';
+    if (f.status === 'Delayed') {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.append(localized(f.status, STATUS_KO[f.status]));
+      status.append(chip);
+    } else {
+      status.append(localized(f.status, STATUS_KO[f.status] ?? ''));
+    }
+    const to = document.createElement('td');
+    to.append(localized(f.to, f.toKo));
+    tr.append(cell(f.time, 'time'), cell(f.new, 'new'), flightCell(f.flight), flightCell(f.codeshare), to, cell(f.counters, 'counters'), status);
+    return tr;
+  }
+
+  function emptyTable() {
+    const table = document.createElement('table');
+    const colgroup = document.createElement('colgroup');
+    for (const [, , width] of COLUMNS) {
+      const col = document.createElement('col');
+      col.style.width = width;
+      colgroup.append(col);
+    }
+    table.append(colgroup);
+    return table;
+  }
+
+  function columnHead() {
+    const table = emptyTable();
+    table.className = 'column-head';
+    const headRow = document.createElement('tr');
+    for (const [en, ko] of COLUMNS) {
+      const th = document.createElement('th');
+      th.append(localized(en, ko));
+      headRow.append(th);
+    }
+    const thead = document.createElement('thead');
+    thead.append(headRow);
+    table.append(thead);
+    return table;
+  }
+
+  function monitor(flights, page, height) {
+    const section = document.createElement('section');
+    section.className = 'monitor';
+    if (height) section.style.height = `${height}px`;
+    const table = emptyTable();
+    const tbody = document.createElement('tbody');
+    tbody.append(...flights.map(row));
+    table.append(tbody);
+    const strip = document.createElement('div');
+    strip.className = 'strip';
+    const pageNumber = document.createElement('span');
+    pageNumber.textContent = page;
+    const time = document.createElement('span');
+    time.className = 'strip-time';
+    strip.append(pageNumber, time);
+    section.append(table, strip);
+    return section;
+  }
+
+  function column(width, rowH, monitors) {
+    const element = document.createElement('div');
+    element.className = 'column';
+    element.style.width = `${width}px`;
+    element.style.setProperty('--row', `${rowH}px`);
+    element.style.setProperty('--strip', `${rowH * STRIP_ROWS}px`);
+    element.style.setProperty('--head', `${rowH * HEAD_ROWS}px`);
+    element.append(columnHead(), ...monitors);
+    return element;
+  }
+
+  // 창을 16:9 모니터 칸으로 나눈다. 칸이 16:9보다 세로로 길면 빈 공간 대신 행을 더 넣는다.
+  function layoutMonitors() {
+    const availW = innerWidth - 2 * GAP;
+    const cols = innerWidth >= 2400 ? 3 : innerWidth >= 1300 ? 2 : 1;
+    const colW = (availW - GAP * (cols - 1)) / cols;
+    const measure = (headH) => {
+      const availH = innerHeight - CHROME_H - headH;
+      const stacks = Math.max(1, Math.round(availH / (colW * (9 / 16))));
+      const cellH = (availH - GAP * (stacks - 1)) / stacks;
+      const width = Math.min(colW, cellH * (16 / 9));
+      return { stacks, cellH, width, rowH: width * ROW_RATIO };
+    };
+    // 머리글 높이가 행 높이를 따라가므로, 머리글 없이 한 번 잰 행 높이로 자리를 잡는다.
+    const { stacks, cellH, width, rowH } = measure(measure(0).rowH * HEAD_ROWS);
+    const rows = Math.max(1, Math.floor(cellH / rowH - STRIP_ROWS + 1e-6));
+    const columns = [];
+    for (let c = 0; c < cols; c++) {
+      const monitors = [];
+      for (let s = 0; s < stacks; s++) {
+        const page = c * stacks + s;
+        monitors.push(monitor(data.flights.slice(page * rows, (page + 1) * rows), page + 1, rowH * (rows + STRIP_ROWS)));
+      }
+      columns.push(column(width, rowH, monitors));
+    }
+    return columns;
+  }
+
+  function render() {
+    if (!data) return;
+    if (!data.flights.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.append(localized('No departures to display', '표시할 출발편이 없습니다'));
+      board.replaceChildren(empty);
+    } else if (innerWidth < 1000) {
+      const width = Math.max(innerWidth - 2 * GAP, NARROW_MIN);
+      board.replaceChildren(column(width, width * ROW_RATIO, [monitor(data.flights, 1)]));
+    } else {
+      board.replaceChildren(...layoutMonitors());
+    }
+    updateClock();
+    updateFoot();
+    if (lang === 'en') startMarquee();
+  }
+
+  function stopMarquee() {
+    for (const { element, animation, timer } of marquees) {
+      animation.cancel();
+      clearTimeout(timer);
+      element.classList.remove('sliding');
+    }
+    marquees = [];
+  }
+
+  // 칸을 넘치는 영문은 영어 표시 3초 뒤 왼쪽으로 밀어 끝까지 보여 준다.
+  // 데이터 갱신으로 표를 다시 그려도 끊기지 않도록 영어 표시 시작 시각을 기준으로 이어 간다.
+  function startMarquee() {
+    stopMarquee();
+    const elapsed = performance.now() - englishStartedAt;
+    for (const element of document.querySelectorAll('.squeeze[data-en]')) {
+      const overflow = element.scrollWidth - element.clientWidth;
+      if (overflow <= 0) continue;
+      const em = parseFloat(getComputedStyle(element).fontSize);
+      const distance = overflow + em * 0.3;
+      const slideMs = Math.min(Math.max((distance / (em * 3)) * 1000, 1500), 6000);
+      const totalMs = SLIDE_WAIT_MS + slideMs + SLIDE_HOLD_MS;
+      const animation = element.animate(
+        [
+          { textIndent: '0px', offset: 0 },
+          { textIndent: '0px', offset: SLIDE_WAIT_MS / totalMs },
+          { textIndent: `${-distance}px`, offset: (SLIDE_WAIT_MS + slideMs) / totalMs },
+          { textIndent: `${-distance}px`, offset: 1 },
+        ],
+        { duration: totalMs, fill: 'both', iterations: currentMode === 'en' ? Infinity : 1 },
+      );
+      animation.currentTime = elapsed;
+      const timer = setTimeout(() => element.classList.add('sliding'), Math.max(0, SLIDE_WAIT_MS - elapsed));
+      marquees.push({ element, animation, timer });
+    }
+  }
+
+  function updateFoot() {
+    const text = (en, ko) => (lang === 'ko' ? ko : en);
+    if (connectionLost) {
+      foot.className = 'stale';
+      foot.textContent = text('Connection lost', '연결 끊김');
+    } else if (data) {
+      const updated = data.updatedAt ? kstTime.format(data.updatedAt) : '--:--';
+      foot.className = data.stale ? 'stale' : '';
+      foot.textContent = data.stale
+        ? text(`Update failed · last data ${updated}`, `갱신 실패 · 마지막 데이터 ${updated}`)
+        : text(`Updated ${updated}`, `갱신 ${updated}`);
+    }
+  }
+
+  function setLang(next) {
+    stopMarquee();
+    lang = next;
+    document.documentElement.lang = next;
+    for (const element of document.querySelectorAll('[data-ko]')) {
+      element.textContent = next === 'ko' ? element.dataset.ko : element.dataset.en;
+    }
+    updateFoot();
+    if (next === 'en') {
+      englishStartedAt = performance.now();
+      startMarquee();
+    }
+  }
+
+  // 자동 모드는 한글과 영문을 번갈아 표시한다. 한글이나 ENG를 고르면 해당 언어로 고정한다.
+  function setMode(mode) {
+    currentMode = mode;
+    clearTimeout(langTimer);
+    for (const button of document.querySelectorAll('.lang-switch button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+    }
+    if (mode !== 'auto') {
+      setLang(mode);
+      return;
+    }
+    setLang('ko');
+    const advance = () => {
+      langTimer = setTimeout(() => {
+        setLang(lang === 'ko' ? 'en' : 'ko');
+        advance();
+      }, LANG_SECONDS[lang] * 1000);
+    };
+    advance();
+  }
+
+  async function load() {
+    try {
+      await tilesReady;
+      const res = await fetch(`/api/flights?t=${terminal}`);
+      if (!res.ok) throw new Error(res.status);
+      data = await res.json();
+      connectionLost = false;
+      render();
+    } catch {
+      connectionLost = true;
+      updateFoot();
+    }
+  }
+
+  function updateClock() {
+    const now = kstTime.format(Date.now());
+    document.getElementById('clock').textContent = now;
+    for (const element of document.querySelectorAll('.strip-time')) element.textContent = now;
+  }
+
+  for (const button of document.querySelectorAll('.lang-switch button')) {
+    button.addEventListener('click', () => setMode(button.dataset.mode));
+  }
+
+  updateClock();
+  setMode('auto');
+  load();
+  setInterval(updateClock, 1000);
+  setInterval(load, 30_000);
+  addEventListener('resize', render);
+</script>
+</body>
+</html>
