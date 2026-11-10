@@ -6,6 +6,26 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["server.mjs"],
       "port": 4173
+    },
+    {
+      "name": "fids-mock-api",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/mock-api.mjs"],
+      "port": 4193
+    },
+    {
+      "name": "fids-test",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "SERVICE_KEY=test",
+        "FIDS_ENDPOINT=http://127.0.0.1:4193/api",
+        "FIDS_DATA_DIR=.test-data",
+        "FIDS_POLL_MS=30000",
+        "PORT=4183",
+        "node",
+        "server.mjs"
+      ],
+      "port": 4183
     }
   ]
 }

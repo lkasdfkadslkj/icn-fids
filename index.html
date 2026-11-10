@@ -177,6 +177,7 @@
       <div class="segmented" role="group" aria-label="터미널">
         <button type="button" data-terminal="T1">T1</button>
         <button type="button" data-terminal="T2">T2</button>
+        <button type="button" data-terminal="ALL">All</button>
       </div>
     </div>
     <div class="setting">
@@ -201,10 +202,11 @@
   </div>
 </dialog>
 <script>
-  // 터미널은 언어 설정처럼 브라우저에 저장하고 주소에는 드러내지 않는다.
-  // 예전 주소(?t=T1)로 들어오면 그 터미널을 쓰고, 주소에서는 지운다.
+  // 터미널은 언어 설정처럼 브라우저에 저장하고 주소에는 드러내지 않는다. ALL은 두 터미널을 한 목록으로 보여 준다.
+  // 주소의 ?t=는 설정을 열 수 없는 화면보호기가 터미널을 정하는 데 쓴다. 그렇게 들어오면 그 값을 저장하고 주소에서는 지운다.
   const TERMINAL_STORAGE_KEY = 'fids.terminal';
-  const TERMINAL_NAMES = ['T1', 'T2'];
+  const ALL_TERMINALS = 'ALL';
+  const TERMINAL_NAMES = ['T1', 'T2', ALL_TERMINALS];
   function savedTerminal() {
     try {
       const saved = localStorage.getItem(TERMINAL_STORAGE_KEY);
@@ -213,7 +215,7 @@
       return 'T2';
     }
   }
-  const requestedTerminal = new URLSearchParams(location.search).get('t');
+  const requestedTerminal = new URLSearchParams(location.search).get('t')?.toUpperCase();
   let terminal = TERMINAL_NAMES.includes(requestedTerminal) ? requestedTerminal : savedTerminal();
 
   // 너비는 Gate를 뺀 일곱 칸의 합을 100으로 둔 비율이다.
@@ -534,8 +536,9 @@
     const received = updatedAt !== null;
     if (received && list.length) return null;
     if (received) return ['No departures to display', '표시할 출발편이 없습니다'];
-    if (connectionLost || stale) return [`Could not load ${terminal} departures`, `${terminal} 출발편을 불러오지 못했습니다`];
-    return [`Loading ${terminal} departures`, `${terminal} 출발편을 불러오는 중입니다`];
+    const name = terminal === ALL_TERMINALS ? '' : `${terminal} `;
+    if (connectionLost || stale) return [`Could not load ${name}departures`, `${name}출발편을 불러오지 못했습니다`];
+    return [`Loading ${name}departures`, `${name}출발편을 불러오는 중입니다`];
   }
 
   function boardLayout(message) {
@@ -619,7 +622,7 @@
 
   // 터미널은 받아 둔 전체 목록에서 고르고, 순서는 서버가 준 전체 예정 일시를 따른다.
   function renderBoard() {
-    const list = flights.filter((f) => f.terminal === terminal);
+    const list = terminal === ALL_TERMINALS ? flights : flights.filter((f) => f.terminal === terminal);
     const layout = boardLayout(boardMessage(list));
     const key = JSON.stringify(layout);
     const relaid = key !== layoutKey;
