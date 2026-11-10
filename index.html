@@ -8,8 +8,8 @@
   :root {
     --bar: #338be9;
     --panel: #0a1a2e;
-    --row-a: #0f2a42;
-    --row-b: #123a52;
+    --row-a: #003b46;
+    --row-b: #004b54;
     --line: #27496a;
     --text: #f4f8fc;
     --muted: #9db4c9;
@@ -37,11 +37,13 @@
     gap: calc(20px * var(--bar-scale, 1));
     padding: 0 calc(16px * var(--bar-scale, 1));
     background: var(--bar);
+    text-shadow: 0 0 2px rgba(255, 255, 255, .65), 0 0 8px rgba(220, 240, 255, .4);
   }
   header > * { zoom: var(--bar-scale, 1); }
   .brand { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 0 0 10px; font-weight: 700; }
   /* 크기와 간격은 실제 전광판 사진에서 바 높이 대비로 쟀다. */
   .brand-icon { flex: none; width: 40px; height: 40px; }
+  .brand-icon, .seg-digit polygon.on { filter: drop-shadow(0 0 2px rgba(255, 255, 255, .6)) drop-shadow(0 0 5px rgba(220, 240, 255, .3)); }
   .brand-ko { margin-left: 3px; font-size: 29.5px; letter-spacing: .06em; }
   .brand-sub { display: flex; flex-direction: column; margin-left: 1px; line-height: 1.05; }
   .brand-cjk { margin-bottom: 2px; padding-bottom: 2px; border-bottom: 1px solid rgba(255, 255, 255, .85); font-size: 18px; font-weight: 400; }
@@ -73,7 +75,7 @@
   #notice { min-width: 0; margin-left: auto; padding: 4px 14px; overflow: hidden; border-radius: 4px; background: var(--alert); color: #fff; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
   #clock { flex: none; display: flex; align-items: center; gap: 4px; height: 38px; margin-left: auto; margin-right: 10px; }
   html.hide-cursor, html.hide-cursor * { cursor: none !important; }
-  .seg-digit { display: block; height: 100%; }
+  .seg-digit { display: block; height: 100%; overflow: visible; }
   .seg-digit polygon { fill: var(--seg-off); }
   .seg-digit polygon.on { fill: #fff; }
   .seg-colon { display: flex; flex-direction: column; gap: 10px; margin: 0 4px; }
@@ -89,7 +91,7 @@
   /* 표 안의 크기는 모두 --row(행 높이)의 배수다. 비율은 실제 FIDS 사진에서 쟀다. */
   .column { flex: none; display: flex; flex-direction: column; font-family: "Helvetica Neue", Helvetica, Arial, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
   .monitor { display: flex; flex-direction: column; background: var(--panel); overflow: hidden; }
-  .monitor.flip { --row-a: #123a52; --row-b: #0f2a42; } /* 위 모니터의 줄무늬를 끊김 없이 이어 받는다 */
+  .monitor.flip { --row-a: #004b54; --row-b: #003b46; } /* 위 모니터의 줄무늬를 끊김 없이 이어 받는다 */
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   th, td { padding: 0 calc(var(--row) * .13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
   th { height: var(--head); color: #fff; font-size: calc(var(--row) * .6); font-weight: 400; text-align: center; }
