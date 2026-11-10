@@ -1,6 +1,6 @@
 // 공공데이터 수집과 전광판 응답 생성. Node 서버와 Cloudflare Worker가 같이 쓰도록 fetch와 Web Crypto만 사용한다.
 // 파일·KV 저장, 타이머, HTTP 서버는 각 플랫폼 어댑터(server.mjs, worker.mjs)가 맡는다.
-import { allItems, buildBoard, flightIds, isDisplayed, mergeDays, pollDays, trackGateChanges } from './fids.mjs';
+import { allItems, buildBoard, flightIds, isDisplayed, mergeDays, pollDays, trackExitChanges, trackGateChanges } from './fids.mjs';
 
 // 서비스 주소. 출발·도착은 이 뒤에 붙는 오퍼레이션 이름만 다르다. FIDS_ENDPOINT로 바꿀 때도 이 부분까지만 준다.
 export const DEFAULT_ENDPOINT = 'https://apis.data.go.kr/B551177/StatusOfPassengerFlightsDeOdp';
@@ -99,8 +99,10 @@ export function compactRows(rows, nowMs) {
   return kept;
 }
 
-// 도착편 보관분. 출발과 같은 방식으로 날짜별 행, 응답 지문, 전날 조회 시각을 따로 둔다.
-const emptyArrivals = () => ({ lastPreviousDayPoll: 0, days: {}, digests: {} });
+// 도착편 보관분. 출발과 같은 방식으로 날짜별 행, 응답 지문, 전날 조회 시각을 따로 두고, 출구 변경 이력을 함께 둔다.
+// exitChanges는 항공편 ID → 바뀌기 직전 출구다.
+const emptyArrivals = () => ({ lastPreviousDayPoll: 0, days: {}, digests: {}, exitChanges: {} });
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export const emptyState = () => ({
   schemaVersion: SCHEMA_VERSION,
@@ -118,7 +120,12 @@ const validDays = (days) => days && Object.values(days).every((rows) => Array.is
 // 도착편을 수집하기 전에 저장된 파일에는 arrivals가 없다. 없거나 형식이 맞지 않으면 처음부터 모은다.
 function restoreArrivals(saved) {
   if (!validDays(saved?.days)) return emptyArrivals();
-  return { lastPreviousDayPoll: saved.lastPreviousDayPoll ?? 0, days: { ...saved.days }, digests: { ...saved.digests } };
+  return {
+    lastPreviousDayPoll: saved.lastPreviousDayPoll ?? 0,
+    days: { ...saved.days },
+    digests: { ...saved.digests },
+    exitChanges: isPlainObject(saved.exitChanges) ? { ...saved.exitChanges } : {},
+  };
 }
 
 // 저장해 둔 상태를 읽는다. 날짜별로 나누기 전(items)이나 fid만으로 게이트 이력을 적던 때의 파일도 받아들인다.
@@ -172,11 +179,17 @@ async function collectPart(part, operation, now, options) {
 
 // 한 번의 수집. 출발·도착 중 조회할 날짜를 하나라도 다 받지 못하면 예외를 던지고 상태는 바뀌지 않는다.
 export async function collect(state, { now = Date.now(), ...options } = {}) {
+  const previousArrivals = state.arrivals ?? emptyArrivals();
   const [departures, arrivals] = await Promise.all([
     collectPart(state, 'departures', now, options),
-    collectPart(state.arrivals ?? emptyArrivals(), 'arrivals', now, options),
+    collectPart(previousArrivals, 'arrivals', now, options),
   ]);
   const gateChanges = trackGateChanges(allItems(state.days), allItems(departures.days), now, new Set(state.gateChanges));
+  const exitChanges = trackExitChanges(
+    allItems(previousArrivals.days),
+    allItems(arrivals.days),
+    new Map(Object.entries(previousArrivals.exitChanges ?? {})),
+  );
   return {
     dates: departures.dates,
     arrivalDates: arrivals.dates,
@@ -188,7 +201,12 @@ export async function collect(state, { now = Date.now(), ...options } = {}) {
       days: departures.days,
       digests: departures.digests,
       gateChanges: [...gateChanges],
-      arrivals: { lastPreviousDayPoll: arrivals.lastPreviousDayPoll, days: arrivals.days, digests: arrivals.digests },
+      arrivals: {
+        lastPreviousDayPoll: arrivals.lastPreviousDayPoll,
+        days: arrivals.days,
+        digests: arrivals.digests,
+        exitChanges: Object.fromEntries(exitChanges),
+      },
     },
   };
 }
@@ -197,7 +215,12 @@ export async function collect(state, { now = Date.now(), ...options } = {}) {
 // 도착 목록은 도착 후 60분이 지난 편을 빼야 해서 만드는 시각을 쓴다. 수집 때마다 다시 만든다.
 export async function renderBoard(state, names = {}, now = Date.now()) {
   const flights = buildBoard(allItems(state.days), { ...names, gateChanges: new Set(state.gateChanges) });
-  const arrivals = buildBoard(allItems(state.arrivals?.days ?? {}), { ...names, arrivals: true, now });
+  const arrivals = buildBoard(allItems(state.arrivals?.days ?? {}), {
+    ...names,
+    arrivals: true,
+    now,
+    exitChanges: new Map(Object.entries(state.arrivals?.exitChanges ?? {})),
+  });
   const body = JSON.stringify({ flights, arrivals });
   const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(body));
   const etag = `"${btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}"`;

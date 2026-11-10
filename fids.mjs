@@ -130,6 +130,23 @@ export function trackGateChanges(previous, next, nowMs, changed = new Set()) {
   return result;
 }
 
+// 도착 출구는 시간 제한 없이 바뀐 것을 모두 센다. 화면에 "이전 → 지금"으로 보여 줄 수 있게
+// 항공편 ID → 바뀌기 직전 출구를 돌려준다. 여러 번 바뀌면 마지막으로 바뀌기 직전 값이 남는다.
+// 한 번 기록된 편은 목록에서 빠질 때까지 유지한다. 비어 있다가 처음 배정된 것은 변경이 아니다.
+export function trackExitChanges(previous, next, changed = new Map()) {
+  const previousIds = flightIds(previous);
+  const before = new Map(previous.map((item, i) => [previousIds[i], item.exitnumber]));
+  const nextIds = flightIds(next);
+  const result = new Map();
+  next.forEach(({ exitnumber }, i) => {
+    const id = nextIds[i];
+    const old = before.get(id);
+    if (old && exitnumber && old !== exitnumber) result.set(id, old);
+    else if (changed.has(id)) result.set(id, changed.get(id));
+  });
+  return result;
+}
+
 const hhmm = (t) => (t ? `${t.slice(8, 10)}:${t.slice(10, 12)}` : '');
 const spaced = (id) => id.replace(/^([A-Z0-9]{2})(?=\d)/, '$1 ');
 
@@ -145,7 +162,7 @@ const LOCAL_LANG_TAGS = { J: 'ja', C: 'zh' };
 // 현재 시각은 도착 처리된 편을 내릴 때만 쓴다. 출발 목록은 같은 입력에 언제나 같은 결과가 나온다.
 export function buildBoard(
   items,
-  { ko = {}, local = {}, languages = {}, gateChanges = new Set(), arrivals = false, now } = {},
+  { ko = {}, local = {}, languages = {}, gateChanges = new Set(), exitChanges = new Map(), arrivals = false, now } = {},
 ) {
   const codeshares = new Map();
   for (const item of items) {
@@ -177,7 +194,11 @@ export function buildBoard(
       counters: item.chkinrange ?? '',
       gate: item.gatenumber ?? '',
       gateChanged: gateChanges.has(id),
-      ...(arrivals && { exit: item.exitnumber ?? '' }),
+      ...(arrivals && {
+        exit: item.exitnumber ?? '',
+        exitChanged: exitChanges.has(id),
+        exitFrom: exitChanges.get(id) ?? '', // 바뀌기 직전 출구
+      }),
       status: arrivals ? arrivalStatusLabel(item.remark) : statusLabel(item.remark),
     }));
 }

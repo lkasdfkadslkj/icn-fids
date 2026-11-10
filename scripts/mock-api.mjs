@@ -103,7 +103,8 @@ function arrivalRowsFor(day) {
       airportCode,
       gatenumber: String(i % 2 ? 230 + (i % 38) : 6 + (i % 44)),
       carousel: String(1 + (i % 20)),
-      exitnumber: domestic ? 'Domestic Flight' : 'ABCDE'[i % 5],
+      // 출구 변경 표시를 볼 수 있게 일곱 편에 한 편은 2분마다 출구가 바뀐다.
+      exitnumber: domestic ? 'Domestic Flight' : 'ABCDE'[(i + (i % 7 === 2 ? Math.floor(nowMinutes / 2) : 0)) % 5],
       codeshare: 'Master',
       masterflightid: '',
       remark,
