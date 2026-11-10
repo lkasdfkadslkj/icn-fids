@@ -1,0 +1,134 @@
+# 인천공항 출발 FIDS
+
+인천공항 출발 전광판을 흉내 낸 화면이다. 공공데이터 API를 5분마다 수집해 저장해 두고, 브라우저에는 저장된 데이터만 내준다.
+
+- 운영 주소: https://icn-fids.qazwsxedcrfv06.workers.dev (`?t=T1`, `?t=T2`)
+- Cloudflare 계정 ID: `b6a4c0fcc810fc1e18dc770ad5f94f4a` (FIDS 전용)
+- Worker `icn-fids`, KV 네임스페이스 `icn-fids-state` (`7f50c01c560e4942a0c76ad7568c2dd1`), Cron `*/5 * * * *` 하나
+
+## 구조
+
+| 파일 | 역할 |
+|---|---|
+| `index.html` | 화면. `/api/flights`를 30초마다 조건부 요청으로 읽고, 터미널·언어·행 배치는 브라우저에서 처리한다. |
+| `fids.mjs` | 순수 로직. 조회 날짜, 항공편 ID, 게이트 변경 이력, 전광판 응답 변환. |
+| `collector.mjs` | 수집과 응답 생성. Node 서버와 Worker가 같이 쓴다. |
+| `worker.mjs` | Cloudflare Worker. Cron이 수집해 KV에 저장하고, 요청은 KV만 읽는다. |
+| `server.mjs` | Node 서버. 내 컴퓨터나 Render에서 띄운다. 타이머로 수집해 `~/.config/icn-fids/last-flights.json`에 저장한다. |
+| `scripts/build-assets.mjs` | 공개 파일(`index.html`, `tiles.json`, SVG, `logos/*.png`)만 `dist/`로 복사한다. |
+
+```text
+Cron(5분) → KV에서 수집 상태 읽기 → 공공데이터 API 조회·검증 → 병합·게이트 이력·응답 생성 → KV 저장
+브라우저 → 화면·이미지는 정적 자산에서 바로 / /api/flights는 Worker가 KV의 공개 응답만 읽어 전달
+```
+
+방문, 새로고침, 304, KV에 값이 없는 경우 어느 것도 공공데이터 API를 호출하지 않는다. 수집을 일으키는 공개 주소는 없다.
+
+### KV 키
+
+| 키 | 내용 |
+|---|---|
+| `collector:v1` | 다음 수집에 필요한 상태(JSON): `schemaVersion`, `runAt`, `updatedAt`, `lastPreviousDayPoll`, `days`, `digests`, `gateChanges` |
+| `board:v1` | 값은 미리 직렬화한 응답 본문, 메타데이터는 `etag`, `updatedAt`, `pollFailed`, `runAt` |
+
+본문과 ETag·수집 시각은 한 번의 쓰기로 함께 바뀐다. 수집에 실패하면 마지막 정상 본문과 수집 시각은 그대로 두고 `pollFailed`만 켠다. TTL은 걸지 않는다.
+
+`days`에는 전광판에 필요한 행만 남긴다(출발 처리되지 않은 편과 그 공동운항편 한 편). 응답 지문(`digests`)이 직전과 같으면 그 날짜는 파싱하지 않는다. 둘 다 무료 요금제의 CPU 한도 때문에 넣은 것이다.
+
+## 로컬 실행
+
+```bash
+npm install
+npm start            # http://localhost:4173, 실제 API를 5분마다 호출한다
+```
+
+인증키는 `SERVICE_KEY` 환경 변수나 `~/.config/icn-fids/key`에서 읽는다.
+
+**로컬 서버와 Worker는 같은 인증키를 쓴다. 둘을 함께 켜 두면 하루 호출 한도(개발 계정 500회)를 넘는다.** 로컬 서버는 화면 작업을 할 때만 잠깐 켜거나, 아래처럼 가상 응답에 붙여서 쓴다.
+
+`FIDS_ENDPOINT`, `FIDS_DATA_DIR`, `FIDS_POLL_MS` 환경 변수를 주면 실제 API 대신 다른 주소에서 수집하고 저장 위치와 주기를 바꿀 수 있다. Worker는 로컬 workerd에서 이렇게 띄운다(원격 KV와 운영 Cron에는 연결되지 않는다).
+
+```bash
+npx wrangler dev --test-scheduled --var SERVICE_KEY:test --var FIDS_ENDPOINT:http://127.0.0.1:4193/api
+curl "http://localhost:8787/__scheduled?cron=*/5+*+*+*+*"   # Cron 한 번 흉내
+```
+
+## 배포
+
+```bash
+npx wrangler whoami          # 계정 ID가 위와 같은지 확인
+npx wrangler deploy          # dist/를 다시 만들고 Worker와 Cron을 올린다
+npx wrangler tail icn-fids   # 수집 로그 확인
+```
+
+인증키는 Worker Secret `SERVICE_KEY`다. 바꿀 때는 값을 명령줄에 쓰지 말고 파일에서 넘긴다.
+
+```bash
+tr -d '\r\n' < ~/.config/icn-fids/key | npx wrangler secret put SERVICE_KEY
+```
+
+## 수집 주체는 하나만
+
+Cloudflare Worker, Render의 Node 서버, 내 컴퓨터의 Node 서버는 모두 같은 인증키로 5분마다 수집한다. 둘 이상이 동시에 수집하면 하루 호출 한도(개발 계정 500회)를 넘는다. 한 곳을 켜기 전에 다른 곳의 수집을 먼저 끈다.
+
+- Worker의 수집 끄기: `wrangler.jsonc`의 `triggers.crons`를 `[]`로 바꾸고 `npx wrangler deploy`
+- Render의 수집 끄기: Render 화면에서 서비스를 Suspend
+- 내 컴퓨터: 서버 프로세스 종료
+
+## Render (무료 웹 서비스)
+
+`render.yaml`이 Node 서버(`server.mjs`)를 Render 무료 웹 서비스로 띄운다. 실행당 CPU 한도가 없는 대신 다음 제약이 있다.
+
+- 15분간 들어오는 요청이 없으면 꺼지고, 디스크가 임시라 꺼지거나 재시작되면 저장해 둔 목록과 게이트 변경 이력이 사라진다. 다시 켜지면 처음부터 수집한다.
+- 그래서 서버가 자기 공개 주소(`RENDER_EXTERNAL_URL`)의 `/healthz`로 5분마다 빈 요청을 보내 켜진 상태를 유지한다. 이미 꺼진 뒤에는 누군가 접속해야 다시 켜진다(약 1분).
+- 한 달 무료 시간은 750시간이고 하루 종일 켜 두면 약 744시간을 쓴다. 같은 작업 공간에 무료 서비스를 하나 더 켜 두면 모자란다.
+- Render는 무료 인스턴스를 언제든 재시작할 수 있다고 밝히고 있다.
+
+배포는 GitHub의 FIDS 전용 저장소에서 한다. 이 폴더는 더 큰 저장소의 하위 폴더라, 바뀐 내용을 올릴 때는 이 폴더의 이력만 떼어 내 보낸다.
+
+```bash
+git -C "$(git rev-parse --show-toplevel)" subtree push --prefix=WorkSpace/INU/fids https://github.com/<계정>/icn-fids.git main
+```
+
+Render에서는 New → Blueprint로 그 저장소를 연결하고, 묻는 칸에 `SERVICE_KEY` 값을 넣는다. 로고와 공항명은 Node 서버가 실행 중에 받아 오지만 재시작하면 저장소에 있던 상태로 돌아간다.
+
+## Worker가 Node 서버와 다른 점
+
+- **로고 자동 수집 없음.** 배포본에는 저장소의 `logos/*.png`만 들어간다. 새 항공사는 로컬 서버를 실제 API에 붙여 잠깐 돌려 로고를 받은 뒤 다시 배포한다. 로고가 없는 항공사는 타일만 비워 표시한다.
+- **공항명 자동 갱신 없음.** `airports-ko.json`, `airports-local.json`이 Worker에 묶여 들어간다. 사전에 없는 공항은 영문으로 나온다. 로컬 서버가 갱신한 사전을 커밋하고 다시 배포한다.
+- **첫 수집 전에는 `/api/flights`가 503**이다. 화면은 불러오기 실패로 표시한다.
+- **KV는 최종 일관성 저장소다.** 새 수집 결과가 모든 지역에 보이기까지 1분쯤 걸릴 수 있고, 드물게 직전 세대가 한 번 더 보일 수 있다. 정확히 한 번 실행도 보장하지 않으며, 같은 일정이 다시 오거나 옛 실행이 늦게 온 경우만 `runAt`으로 가려낸다.
+
+## 호출 한도
+
+공공데이터 API(개발 계정 하루 500회):
+
+| 조회 | 하루 횟수 |
+|---|---|
+| 당일(5분마다) | 288 |
+| 00~03시의 전날 | 36 |
+| 20~24시의 다음날 | 48 |
+| 03시 이후 전날(남은 편이 있을 때만, 15분마다) | 최대 약 84 |
+| 합계 | 약 372~456 |
+
+재시도는 하지 않는다. 로컬 서버를 실제 API에 붙여 돌린 횟수는 여기에 더해진다.
+
+Cloudflare 무료 요금제: KV 쓰기는 수집 한 번에 2회라 하루 약 576회(한도 1,000회)다. `/api/flights` 요청마다 Worker 요청 1회와 KV 읽기 1회가 든다. 30초 폴링 화면 하나가 하루 2,880회이므로 상시 화면 약 34개에서 하루 100,000회 한도에 닿는다.
+
+## 복구
+
+- **코드 되돌리기:** `npx wrangler rollback`. Worker 코드만 되돌아가고 Cron 설정과 KV 내용은 그대로다.
+- **수집 멈추기:** `wrangler.jsonc`의 `triggers.crons`를 `[]`로 바꿔 배포한다. 화면은 마지막 데이터를 보여 주다가 10분 뒤부터 갱신 지연을 표시한다.
+- **상태 초기화:** 저장 형식이 맞지 않거나 상태가 꼬였으면 두 키를 지운다. 다음 Cron이 새로 수집한다. 게이트 변경 강조는 처음부터 다시 쌓인다.
+
+  ```bash
+  npx wrangler kv key delete --remote --namespace-id 7f50c01c560e4942a0c76ad7568c2dd1 "collector:v1"
+  npx wrangler kv key delete --remote --namespace-id 7f50c01c560e4942a0c76ad7568c2dd1 "board:v1"
+  ```
+
+- **로컬로 되돌아가기:** 먼저 위 방법으로 Worker의 수집을 멈춘 뒤 `npm start`로 로컬 서버를 켠다.
+- 저장 형식을 바꿀 때는 키 이름의 버전(`:v1`)을 올린다. 옛 코드로 되돌려도 옛 키가 남아 있어 그대로 읽는다.
+
+## 자산 출처
+
+항공사 로고는 gstatic, kiwi.com, avs.io에서 받은 것이다. 로고와 상표의 사용 권한은 따로 확인하지 않았다.

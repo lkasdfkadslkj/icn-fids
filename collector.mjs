@@ -1,0 +1,183 @@
+// 공공데이터 수집과 전광판 응답 생성. Node 서버와 Cloudflare Worker가 같이 쓰도록 fetch와 Web Crypto만 사용한다.
+// 파일·KV 저장, 타이머, HTTP 서버는 각 플랫폼 어댑터(server.mjs, worker.mjs)가 맡는다.
+import { allItems, buildBoard, flightIds, mergeDays, pollDays, trackGateChanges } from './fids.mjs';
+
+export const DEFAULT_ENDPOINT =
+  'https://apis.data.go.kr/B551177/StatusOfPassengerFlightsDeOdp/getPassengerDeparturesDeOdp';
+export const POLL_MS = 5 * 60 * 1000;
+export const STALE_AFTER_MS = 2 * POLL_MS;
+const SCHEMA_VERSION = 1;
+const FETCH_TIMEOUT_MS = 30_000;
+const MAX_PAGES = 5; // 하루치는 한 페이지(3000행)에 들어온다. 건수가 잘못 와도 요청이 끝없이 이어지지 않게 한다
+
+const isRow = (row) => typeof row?.flightId === 'string' && /^\d{12}$/.test(row?.scheduleDateTime);
+
+const hex = (buffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+async function fetchPage(day, lang, pageNo, { endpoint = DEFAULT_ENDPOINT, serviceKey, signal }) {
+  const params = new URLSearchParams({
+    serviceKey,
+    pageNo: String(pageNo),
+    numOfRows: '3000',
+    type: 'json',
+    lang,
+    searchday: day,
+    from_time: '0000',
+    to_time: '2400',
+    inqtimechcd: 'S',
+  });
+  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const res = await fetch(`${endpoint}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
+function parsePage(day, bytes) {
+  const { response } = JSON.parse(new TextDecoder().decode(bytes));
+  if (response?.header?.resultCode !== '00') throw new Error(response?.header?.resultMsg ?? '응답 형식 오류');
+  // 정상인 빈 응답은 건수가 0으로 온다. 건수를 알 수 없거나 건수가 있는데 목록이 없으면 불완전한 응답이다.
+  const count = String(response.body?.totalCount);
+  const rows = response.body?.items;
+  if (!/^\d+$/.test(count)) throw new Error(`${day}: 전체 건수 없음`);
+  const total = Number(count);
+  if (Array.isArray(rows)) return { rows, total };
+  if (total === 0) return { rows: [], total };
+  throw new Error(`${day}: ${total}건 중 목록 없음`);
+}
+
+// 일부만 받은 응답을 정상으로 치면 항공편이 사라지므로, 전부 받지 못하면 실패로 처리한다.
+// known은 직전에 같은 날짜를 한 페이지로 받았을 때의 응답 지문이다. 지문이 같으면 내용도 같으므로 파싱하지 않고 unchanged로 알린다.
+export async function fetchDay(day, { lang = 'E', known, ...options } = {}) {
+  const first = await fetchPage(day, lang, 1, options);
+  const digest = hex(await crypto.subtle.digest('SHA-1', first));
+  if (known && digest === known) return { unchanged: true, digest };
+  const { rows, total } = parsePage(day, first);
+  let pages = 1;
+  while (rows.length < total) {
+    if (++pages > MAX_PAGES) throw new Error(`${day}: ${total}건이 ${MAX_PAGES}페이지를 넘음`);
+    const page = parsePage(day, await fetchPage(day, lang, pages, options));
+    if (!page.rows.length) throw new Error(`${day}: ${total}건 중 ${rows.length}건만 수신`);
+    rows.push(...page.rows);
+  }
+  if (!rows.every(isRow)) throw new Error(`${day}: 편명이나 예정 일시가 없는 행`);
+  return { rows, digest: pages === 1 ? digest : null };
+}
+
+// 전광판을 만드는 데 필요한 행과 값만 남긴다. 출발 처리된 편과, 표시할 편의 공동운항편 중 첫 편이 아닌 것은 버린다.
+// buildBoard가 내는 결과는 전체 행을 넣었을 때와 같고, 보관 크기와 수집 때마다 드는 계산이 크게 준다.
+export function compactRows(rows) {
+  const live = new Set();
+  for (const row of rows) {
+    if (row.codeshare === 'Master' && row.remark !== 'Departure') live.add(`${row.flightId}|${row.scheduleDateTime}`);
+  }
+  const labelled = new Set();
+  const kept = [];
+  for (const row of rows) {
+    const master = row.codeshare === 'Master';
+    const key = master ? `${row.flightId}|${row.scheduleDateTime}` : `${row.masterflightid}|${row.scheduleDateTime}`;
+    if (!live.has(key) || (!master && (row.codeshare !== 'Slave' || labelled.has(key)))) continue;
+    if (!master) labelled.add(key);
+    kept.push({
+      fid: row.fid,
+      flightId: row.flightId,
+      scheduleDateTime: row.scheduleDateTime,
+      estimatedDateTime: row.estimatedDateTime,
+      airport: row.airport,
+      airportCode: row.airportCode,
+      chkinrange: row.chkinrange,
+      gatenumber: row.gatenumber,
+      codeshare: row.codeshare,
+      masterflightid: row.masterflightid,
+      remark: row.remark,
+      terminalid: row.terminalid,
+    });
+  }
+  return kept;
+}
+
+export const emptyState = () => ({
+  schemaVersion: SCHEMA_VERSION,
+  runAt: 0, // 마지막으로 반영된 수집의 시작 시각. 늦게 도착한 옛 실행을 가려내고 복구할 때 세대를 확인하는 데 쓴다
+  updatedAt: null, // 마지막 정상 수집 시각
+  lastPreviousDayPoll: 0,
+  days: {}, // 조회 날짜(YYYYMMDD) → 그 날짜의 마지막 정상 응답에서 남긴 행
+  digests: {}, // 조회 날짜 → 그 응답의 지문
+  gateChanges: [],
+});
+
+// 저장해 둔 상태를 읽는다. 날짜별로 나누기 전(items)이나 fid만으로 게이트 이력을 적던 때의 파일도 받아들인다.
+export function restoreState(saved) {
+  if (!Number.isFinite(saved?.updatedAt)) throw new Error('형식 오류');
+  const days = Array.isArray(saved.items)
+    ? Object.groupBy(saved.items, (item) => String(item?.scheduleDateTime).slice(0, 8))
+    : saved.days;
+  if (!days || !Object.values(days).every((rows) => Array.isArray(rows) && rows.every(isRow))) throw new Error('형식 오류');
+  const state = { ...emptyState(), updatedAt: saved.updatedAt, days: { ...days } };
+  if (saved.schemaVersion === SCHEMA_VERSION) {
+    state.runAt = saved.runAt ?? 0;
+    state.lastPreviousDayPoll = saved.lastPreviousDayPoll ?? 0;
+    state.digests = { ...saved.digests };
+    state.gateChanges = saved.gateChanges ?? [];
+    return state;
+  }
+  // 이전 형식: fid만으로 적힌 게이트 이력을 지금의 ID로 옮기고, 행은 필요한 것만 남긴다.
+  const items = allItems(state.days);
+  const ids = flightIds(items);
+  const byFid = new Map(items.map((item, i) => [item.fid, ids[i]]));
+  state.gateChanges = (saved.gateChanges ?? []).map((id) => byFid.get(id) ?? id);
+  for (const day of Object.keys(state.days)) state.days[day] = compactRows(state.days[day]);
+  return state;
+}
+
+// 한 번의 수집. 조회할 날짜를 하나라도 다 받지 못하면 예외를 던지고 상태는 바뀌지 않는다.
+export async function collect(state, { now = Date.now(), ...options } = {}) {
+  const { dates, polledYesterday } = pollDays(state.days, now, state.lastPreviousDayPoll);
+  const results = await Promise.all(dates.map((date) => fetchDay(date, { ...options, known: state.digests[date] })));
+  const fetched = {};
+  const digests = {};
+  dates.forEach((date, i) => {
+    fetched[date] = results[i].unchanged ? state.days[date] : compactRows(results[i].rows);
+    if (results[i].digest) digests[date] = results[i].digest;
+  });
+  const days = mergeDays(state.days, fetched, now);
+  const gateChanges = trackGateChanges(allItems(state.days), allItems(days), now, new Set(state.gateChanges));
+  return {
+    dates,
+    state: {
+      schemaVersion: SCHEMA_VERSION,
+      runAt: now,
+      updatedAt: Date.now(),
+      lastPreviousDayPoll: polledYesterday ? now : state.lastPreviousDayPoll,
+      days,
+      // 이번에 조회하지 않은 날짜의 지문은 그대로 두고, 보관에서 빠진 날짜의 것은 버린다.
+      digests: Object.fromEntries(
+        Object.keys(days).map((day) => [day, day in fetched ? digests[day] : state.digests[day]]).filter(([, digest]) => digest),
+      ),
+      gateChanges: [...gateChanges],
+    },
+  };
+}
+
+// 공개 응답 본문과 ETag. ETag는 본문으로만 만들므로 수집 시각이 바뀌어도 내용이 같으면 같은 값이다.
+export async function renderBoard(state, names = {}) {
+  const flights = buildBoard(allItems(state.days), { ...names, gateChanges: new Set(state.gateChanges) });
+  const body = JSON.stringify({ flights });
+  const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(body));
+  const etag = `"${btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}"`;
+  return { body, etag };
+}
+
+// 중간 서버가 약한 검증자(W/)로 바꿔 돌려보내도 같은 내용으로 본다.
+export const etagMatches = (header, etag) =>
+  (header ?? '').split(',').some((tag) => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === etag);
+
+// 수집 상태는 본문이 없는 304에서도 읽을 수 있게 헤더로 보낸다. 노후 여부는 요청을 받은 시각으로 판단한다.
+export function boardHeaders({ etag, updatedAt, pollFailed }, now = Date.now(), staleAfterMs = STALE_AFTER_MS) {
+  const stale = pollFailed || (updatedAt !== null && now - updatedAt > staleAfterMs);
+  return {
+    etag,
+    'cache-control': 'no-cache',
+    'x-fids-updated-at': updatedAt === null ? '' : String(updatedAt),
+    'x-fids-stale': stale ? '1' : '0',
+  };
+}

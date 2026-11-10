@@ -6,12 +6,23 @@ const TERMINAL_OF = Object.fromEntries(
   Object.entries(TERMINALS).flatMap(([terminal, ids]) => ids.map((id) => [id, terminal])),
 );
 
-// 전광판 Status는 빈 값을 빼면 Delayed, Cancelled, Go To Gate 세 가지만 쓴다.
-const ALERT_LABELS = { Delay: 'Delayed', Cancel: 'Cancelled' };
+// 탑승구가 열리면(Gate Open) Go To Gate이고, 그 뒤의 탑승 단계는 단계 이름을 그대로 보여 준다.
+// 여기에 없는 값은 Go To Gate로 둔다.
+const STATUS_LABELS = {
+  Boarding: 'Boarding',
+  'Final call': 'Final Call',
+  'Gate Closed': 'Gate Closed',
+  Delay: 'Delayed',
+  Cancel: 'Cancelled',
+};
 const statusLabel = (remark) => {
   if (!remark) return '';
-  return ALERT_LABELS[remark] ?? 'Go To Gate';
+  return STATUS_LABELS[remark] ?? 'Go To Gate';
 };
+
+// 날짜와 일시는 자릿수가 같은 숫자 문자열이라 그대로 비교하면 된다.
+// localeCompare는 처음 부를 때 정렬 규칙을 준비하느라 수 ms를 쓰는데, Workers는 실행마다 CPU 한도가 10ms다.
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -57,26 +68,22 @@ export function pollDays(days, nowMs, lastPreviousDayPollMs = 0) {
 export function mergeDays(days, fetched, nowMs) {
   const oldest = previousDay(nowMs);
   return Object.fromEntries(
-    Object.entries({ ...days, ...fetched }).filter(([day]) => day >= oldest).sort(([a], [b]) => a.localeCompare(b)),
+    Object.entries({ ...days, ...fetched }).filter(([day]) => day >= oldest).sort(([a], [b]) => byText(a, b)),
   );
 }
 
 export const allItems = (days) => Object.values(days).flat();
 
-// fid는 사흘치 응답 3,469건에 빠짐없이 있었고 운항일이 달라도 겹치지 않아 그대로 항공편 ID로 쓴다.
-// fid가 없거나 겹치는 예외에서도 편이 빠지거나 서로 덮어쓰지 않도록, 바뀌지 않는 편명과 예정 일시로 보완한다.
-// 변경 시각·게이트·상태처럼 운항 중에 바뀌는 값은 넣지 않는다.
+// 항공편 ID는 언제나 'fid:편명@예정 운항일' 모양이다. fid는 사흘치 응답 3,469건에 빠짐없이 있었고 겹치지 않았지만,
+// 겹칠 때만 모양을 바꾸면 한 편이 빠지는 순간 남은 편의 ID가 달라지므로 다른 편과 상관없이 같은 값이 나오게 한다.
+// fid가 없으면 편명과 예정 일시로 구분한다. 변경 시각·게이트·상태처럼 운항 중에 바뀌는 값은 넣지 않는다.
 export function flightIds(items) {
-  const fallback = (item) => `${item.flightId}@${item.scheduleDateTime}`;
-  const fidCount = new Map();
-  for (const { fid } of items) if (fid) fidCount.set(fid, (fidCount.get(fid) ?? 0) + 1);
   const seen = new Map();
-  return items.map((item) => {
-    let id = fallback(item);
-    if (item.fid) id = fidCount.get(item.fid) > 1 ? `${item.fid}:${id}` : item.fid;
+  return items.map(({ fid, flightId, scheduleDateTime }) => {
+    const id = fid ? `${fid}:${flightId}@${scheduleDateTime.slice(0, 8)}` : `${flightId}@${scheduleDateTime}`;
     const nth = (seen.get(id) ?? 0) + 1;
     seen.set(id, nth);
-    return nth === 1 ? id : `${id}#${nth}`; // 모든 값이 같은 행이 되풀이된 경우
+    return nth === 1 ? id : `${id}#${nth}`; // 구분할 값이 모두 같은 행이 되풀이된 경우
   });
 }
 
@@ -121,7 +128,7 @@ export function buildBoard(items, { ko = {}, local = {}, languages = {}, gateCha
   return items
     .map((item, i) => ({ item, id: ids[i], terminal: TERMINAL_OF[item.terminalid] }))
     .filter(({ item, terminal }) => terminal && isDisplayed(item))
-    .sort((a, b) => a.item.scheduleDateTime.localeCompare(b.item.scheduleDateTime))
+    .sort((a, b) => byText(a.item.scheduleDateTime, b.item.scheduleDateTime))
     .map(({ item, id, terminal }) => ({
       id,
       terminal,

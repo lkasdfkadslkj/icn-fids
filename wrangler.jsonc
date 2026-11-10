@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "icn-fids",
+  // FIDS 전용 계정. 다른 계정에 배포되지 않도록 고정한다.
+  "account_id": "b6a4c0fcc810fc1e18dc770ad5f94f4a",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // 공개 파일만 dist/로 복사한다. 프로젝트 루트를 자산 디렉터리로 지정하지 않는다.
+  "build": { "command": "node scripts/build-assets.mjs" },
+  "assets": {
+    "directory": "./dist",
+    // API만 Worker가 먼저 받는다. 화면과 이미지는 Worker를 거치지 않고 정적 자산에서 바로 나간다.
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "none"
+  },
+  "kv_namespaces": [{ "binding": "FIDS_KV", "id": "7f50c01c560e4942a0c76ad7568c2dd1" }],
+  // 수집은 이 Cron 하나뿐이다. 실행 시각은 UTC이고 조회 날짜는 코드가 KST로 계산한다.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true }
+}

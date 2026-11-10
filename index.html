@@ -111,6 +111,9 @@
   .squeeze, .squeeze-inline { transform: scaleX(var(--squeeze)); transform-origin: left center; }
   .squeeze { display: block; width: calc(100% / var(--squeeze)); overflow: hidden; text-overflow: ellipsis; }
   .squeeze-inline { display: inline-block; vertical-align: middle; }
+  /* Gate Closed는 현황 칸보다 4%쯤 길어 흘러가 버리므로, 영문으로 보일 때만 폭을 조금 더 좁혀 칸에 넣는다. */
+  html[data-phase="en"] .status [data-en="Gate Closed"],
+  html[data-phase="local"] .status [data-en="Gate Closed"]:not([data-local]) { --squeeze: .85; }
   .flight-cell { text-overflow: clip; } /* 압축 전 폭으로 넘친다고 판단해 편명 전체가 …로 바뀌는 것을 막는다 */
   .squeeze.sliding { text-overflow: clip; }
   html[data-phase="local"] [data-local] { --squeeze: 1; }
@@ -207,11 +210,11 @@
     ['Time', '예정', 7], ['New', '변경', 7], ['Flight', '운항편', 17], ['Codeshare', '공동운항', 17],
     ['To', '도착지', 28], ['Counters', '체크인', 13], ['Gate', '탑승구', GATE_WIDTH], ['Status', '현황', 11],
   ];
-  const STATUS_KO = { 'Go To Gate': '탑승준비', Delayed: '지연', Cancelled: '결항' };
+  const STATUS_KO = { 'Go To Gate': '탑승준비', Boarding: '탑승중', 'Final Call': '마감예정', 'Gate Closed': '탑승마감', Delayed: '지연', Cancelled: '결항' };
   // 현지어 단계의 Status는 행선지 언어를 따른다. 중국어는 상단 제목처럼 간체를 쓴다.
   const STATUS_LOCAL = {
-    ja: { 'Go To Gate': '搭乗準備', Delayed: '遅延', Cancelled: '欠航' },
-    zh: { 'Go To Gate': '准备登机', Delayed: '延误', Cancelled: '取消' },
+    ja: { 'Go To Gate': '搭乗準備', Boarding: '搭乗中', 'Final Call': '最終案内', 'Gate Closed': '搭乗終了', Delayed: '遅延', Cancelled: '欠航' },
+    zh: { 'Go To Gate': '准备登机', Boarding: '正在登机', 'Final Call': '即将截止', 'Gate Closed': '登机结束', Delayed: '延误', Cancelled: '取消' },
   };
   const ALERT_STATUSES = new Set(['Delayed', 'Cancelled']);
   const LANG_ORDER = ['ko', 'en', 'local'];
