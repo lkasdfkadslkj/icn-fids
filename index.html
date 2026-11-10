@@ -70,6 +70,7 @@
   .segmented { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--row-a); }
   .segmented button { flex: 1; padding: 8px 6px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .segmented button[aria-pressed="true"] { background: #1668c7; }
+  .button-note { display: block; margin-top: 1px; font-size: 11px; font-weight: 400; opacity: .85; } /* 버튼 이름 아래의 짧은 설명 */
   #foot { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
   #foot.stale { color: var(--amber); }
   .setting[hidden] { display: none; }
@@ -196,6 +197,7 @@
       <div class="segmented" role="group" aria-label="출발/도착">
         <button type="button" data-direction="departures">출발</button>
         <button type="button" data-direction="arrivals">도착</button>
+        <button type="button" data-direction="ALL" title="출발과 도착을 5분씩 번갈아 표시">All<small class="button-note">(5분 주기)</small></button>
       </div>
     </div>
     <div class="setting">
@@ -244,21 +246,29 @@
   const requestedTerminal = new URLSearchParams(location.search).get('t')?.toUpperCase();
   let terminal = TERMINAL_NAMES.includes(requestedTerminal) ? requestedTerminal : savedTerminal();
 
-  // 출발/도착도 터미널처럼 브라우저에 저장한다. 도착편은 아직 받아 오지 않아 빈 틀만 그린다.
+  // 출발/도착도 터미널처럼 브라우저에 저장한다. All은 출발과 도착을 5분씩 번갈아 띄운다.
+  // 주소의 ?d=는 ?t=처럼 설정을 열 수 없는 화면보호기가 쓴다. 그렇게 들어오면 그 값을 저장하고 주소에서는 지운다.
   const DIRECTION_STORAGE_KEY = 'fids.direction';
+  const ALL_DIRECTIONS = 'ALL';
+  const DIRECTION_CYCLE_MS = 5 * 60 * 1000;
   const DIRECTIONS = {
     departures: { ko: '출발', zh: '出发', ja: '出発', en: 'Departures', icon: '/airplane-icon-white.svg' },
     arrivals: { ko: '도착', zh: '到达', ja: '到着', en: 'Arrivals', icon: '/airplane-landing.svg' },
   };
-  function savedDirection() {
+  const DIRECTION_MODES = ['departures', 'arrivals', ALL_DIRECTIONS];
+  function savedDirectionMode() {
     try {
       const saved = localStorage.getItem(DIRECTION_STORAGE_KEY);
-      return saved in DIRECTIONS ? saved : 'departures';
+      return DIRECTION_MODES.includes(saved) ? saved : 'departures';
     } catch {
       return 'departures';
     }
   }
-  let direction = savedDirection();
+  const requestedDirection = new URLSearchParams(location.search).get('d');
+  const requestedMode = requestedDirection?.toUpperCase() === ALL_DIRECTIONS ? ALL_DIRECTIONS : requestedDirection?.toLowerCase();
+  let directionMode = DIRECTION_MODES.includes(requestedMode) ? requestedMode : savedDirectionMode();
+  let direction = directionMode === ALL_DIRECTIONS ? 'departures' : directionMode; // 지금 화면에 띄운 쪽
+  let cycleTimer = null;
 
   // 너비는 덧붙는 칸(EXTRA_COLUMN)을 뺀 일곱 칸의 합을 100으로 둔 비율이다.
   // 덧붙는 칸은 좌우 여백이 있을 때만 다른 칸 너비를 그대로 둔 채 열을 그만큼 넓혀 끼운다.
@@ -928,13 +938,34 @@
     document.getElementById('brand-en').textContent = names.en;
     document.querySelector('.brand').setAttribute('aria-label', `${names.ko} ${names.en}`);
     document.title = `ICN ${names.en}`;
-    try {
-      localStorage.setItem(DIRECTION_STORAGE_KEY, next);
-    } catch {}
-    for (const button of document.querySelectorAll('[data-direction]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.direction === next));
-    }
     renderBoard();
+  }
+
+  // 설정의 출발/도착/All. All이면 출발부터 띄우고 5분마다 반대쪽으로 바꾼다.
+  function setDirectionMode(mode) {
+    directionMode = mode;
+    clearInterval(cycleTimer);
+    cycleTimer = null;
+    try {
+      localStorage.setItem(DIRECTION_STORAGE_KEY, mode);
+    } catch {}
+    const url = new URL(location.href);
+    if (url.searchParams.has('d')) {
+      url.searchParams.delete('d');
+      history.replaceState(null, '', url);
+    }
+    for (const button of document.querySelectorAll('button[data-direction]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.direction === mode));
+    }
+    if (mode !== ALL_DIRECTIONS) {
+      setDirection(mode);
+      return;
+    }
+    setDirection('departures');
+    cycleTimer = setInterval(
+      () => setDirection(direction === 'departures' ? 'arrivals' : 'departures'),
+      DIRECTION_CYCLE_MS,
+    );
   }
 
   // 7-세그먼트 시계. 획 순서는 위, 오른쪽 위, 오른쪽 아래, 아래, 왼쪽 아래, 왼쪽 위, 가운데다.
@@ -1008,8 +1039,8 @@
   for (const button of document.querySelectorAll('[data-terminal]')) {
     button.addEventListener('click', () => setTerminal(button.dataset.terminal));
   }
-  for (const button of document.querySelectorAll('[data-direction]')) {
-    button.addEventListener('click', () => setDirection(button.dataset.direction));
+  for (const button of document.querySelectorAll('button[data-direction]')) {
+    button.addEventListener('click', () => setDirectionMode(button.dataset.direction));
   }
 
   const settings = document.getElementById('settings');
@@ -1069,7 +1100,7 @@
   buildClock();
   updateClock();
   setMode(savedMode());
-  setDirection(direction);
+  setDirectionMode(directionMode);
   setTerminal(terminal);
   load();
   setInterval(updateClock, 1000);

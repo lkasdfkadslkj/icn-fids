@@ -8,7 +8,7 @@ rm -rf "$out"
 mkdir -p "$out/Contents/MacOS"
 cp Info.plist "$out/Contents/Info.plist"
 # 띄울 주소. 지정하지 않으면 Info.plist에 적힌 운영 주소를 쓴다.
-# 가상 데이터로 볼 때: FIDS_SAVER_URL='http://127.0.0.1:4183/?t=ALL' saver/build.sh
+# 가상 데이터로 볼 때: FIDS_SAVER_URL='http://127.0.0.1:4183/?t=ALL&d=ALL' saver/build.sh
 if [ -n "${FIDS_SAVER_URL:-}" ]; then
   plutil -replace FIDSBoardURL -string "$FIDS_SAVER_URL" "$out/Contents/Info.plist"
 fi

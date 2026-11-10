@@ -15,11 +15,11 @@
   <key>CFBundlePackageType</key>
   <string>BNDL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.1</string>
+  <string>1.0.2</string>
   <key>CFBundleVersion</key>
-  <string>2</string>
+  <string>3</string>
   <key>FIDSBoardURL</key>
-  <string>https://icn-fids.onrender.com/?t=ALL</string>
+  <string>https://icn-fids.onrender.com/?t=ALL&amp;d=ALL</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSPrincipalClass</key>
