@@ -82,6 +82,7 @@ final class FIDSSaverView: ScreenSaverView, WKNavigationDelegate {
   private func hideBoard() {
     retryTimer?.invalidate()
     retryTimer = nil
+    webView?.navigationDelegate = nil
     webView?.stopLoading()
     webView?.superview?.removeFromSuperview()
     webView = nil
@@ -89,27 +90,53 @@ final class FIDSSaverView: ScreenSaverView, WKNavigationDelegate {
 
   // 페이지를 받은 뒤의 수집 지연·연결 끊김은 페이지가 스스로 표시한다. 여기서는 페이지 자체를 못 받은 경우만 다시 시도한다.
   private func retryLater() {
+    guard let view = webView else { return }
     retryTimer?.invalidate()
-    retryTimer = Timer.scheduledTimer(withTimeInterval: retrySeconds, repeats: false) { [weak self] _ in
+    retryTimer = Timer.scheduledTimer(withTimeInterval: retrySeconds, repeats: false) { [weak self, weak view] _ in
       DispatchQueue.main.async {
-        self?.webView?.load(URLRequest(url: boardURL))
+        guard let self, let view, self.webView === view else { return }
+        self.retryTimer = nil
+        view.load(URLRequest(url: boardURL, cachePolicy: .reloadIgnoringLocalCacheData))
       }
     }
   }
 
+  // HTTP 오류도 HTML을 받으면 didFinish로 끝날 수 있다. 오류 페이지를 표시하지 않고 다시 요청한다.
+  func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+               decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+    guard self.webView === webView else {
+      decisionHandler(.cancel)
+      return
+    }
+    if navigationResponse.isForMainFrame,
+       let response = navigationResponse.response as? HTTPURLResponse,
+       response.statusCode >= 400 {
+      decisionHandler(.cancel)
+      retryLater()
+      return
+    }
+    decisionHandler(.allow)
+  }
+
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard self.webView === webView else { return }
+    retryTimer?.invalidate()
+    retryTimer = nil
     webView.alphaValue = 1
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    guard self.webView === webView, (error as NSError).code != NSURLErrorCancelled else { return }
     retryLater()
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    guard self.webView === webView, (error as NSError).code != NSURLErrorCancelled else { return }
     retryLater()
   }
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard self.webView === webView else { return }
     retryLater()
   }
 }
