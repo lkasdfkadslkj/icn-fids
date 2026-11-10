@@ -16,7 +16,8 @@
     "not_found_handling": "none"
   },
   "kv_namespaces": [{ "binding": "FIDS_KV", "id": "7f50c01c560e4942a0c76ad7568c2dd1" }],
-  // 수집은 이 Cron 하나뿐이다. 실행 시각은 UTC이고 조회 날짜는 코드가 KST로 계산한다.
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // 수집은 Cron 하나("*/5 * * * *")로 한다. 실행 시각은 UTC이고 조회 날짜는 코드가 KST로 계산한다.
+  // 지금은 Render의 Node 서버가 같은 인증키로 수집하고 있어 꺼 두었다. 다시 켤 때는 Render를 먼저 멈춘다(README 참고).
+  "triggers": { "crons": [] },
   "observability": { "enabled": true }
 }
