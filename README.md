@@ -1,6 +1,6 @@
-# 인천공항 출발 FIDS
+# 인천공항 출도착 FIDS
 
-인천공항 출발 전광판을 흉내 낸 화면이다. 공공데이터 API를 5분마다 수집해 저장해 두고, 브라우저에는 저장된 데이터만 내준다.
+인천공항 국제선 출발·도착 전광판을 흉내 낸 화면이다. 공공데이터 API를 5분마다 수집해 저장해 두고, 브라우저에는 저장된 데이터만 내준다. 출발/도착은 설정에서 고르고 브라우저에 저장된다. 국내선(`typeOfFlight` D)은 싣지 않는다. 도착 처리(Arrived)된 편은 도착 시각 60분 뒤 내린다.
 
 - 운영 주소: https://icn-fids.onrender.com — Render 무료 웹 서비스. 터미널(T1, T2, 둘을 한 목록에 보여 주는 All)은 화면 위쪽 바를 눌러 여는 설정에서 고르고 브라우저에 저장된다. 주소의 `?t=T1`·`?t=T2`·`?t=ALL`은 설정을 열 수 없는 화면보호기가 쓰는 것이고, 브라우저로 그렇게 들어오면 그 값이 저장되고 주소에서는 지워진다.
 - Cloudflare Worker로도 올렸었지만 2026-11-10에 Worker와 KV 저장소를 지웠다. 수집 1회의 CPU 시간이 12~32ms로 무료 요금제 기준(10ms)을 넘었기 때문이다. Worker 코드(`worker.mjs`, `wrangler.jsonc`)는 참고용으로 남아 있다.
@@ -10,7 +10,7 @@
 
 | 파일 | 역할 |
 |---|---|
-| `index.html` | 화면. `/api/flights`를 30초마다 조건부 요청으로 읽고, 터미널·언어·행 배치는 브라우저에서 처리한다. |
+| `index.html` | 화면. `/api/flights`(출발 `flights`와 도착 `arrivals`를 함께 담은 응답)를 30초마다 조건부 요청으로 읽고, 출발/도착·터미널·언어·행 배치는 브라우저에서 처리한다. |
 | `fids.mjs` | 순수 로직. 조회 날짜, 항공편 ID, 게이트 변경 이력, 전광판 응답 변환. |
 | `collector.mjs` | 수집과 응답 생성. Node 서버와 Worker가 같이 쓴다. |
 | `worker.mjs` | Cloudflare Worker. Cron이 수집해 KV에 저장하고, 요청은 KV만 읽는다. |
@@ -46,7 +46,7 @@ npm start            # http://localhost:4173, 실제 API를 5분마다 호출한
 
 **로컬 서버와 Worker는 같은 인증키를 쓴다. 둘을 함께 켜 두면 하루 호출 한도(개발 계정 500회)를 넘는다.** 로컬 서버는 화면 작업을 할 때만 잠깐 켜거나, 아래처럼 가상 응답에 붙여서 쓴다.
 
-`FIDS_ENDPOINT`, `FIDS_DATA_DIR`, `FIDS_POLL_MS` 환경 변수를 주면 실제 API 대신 다른 주소에서 수집하고 저장 위치와 주기를 바꿀 수 있다. Worker는 로컬 workerd에서 이렇게 띄운다(원격 KV와 운영 Cron에는 연결되지 않는다).
+`FIDS_ENDPOINT`, `FIDS_DATA_DIR`, `FIDS_POLL_MS` 환경 변수를 주면 실제 API 대신 다른 주소에서 수집하고 저장 위치와 주기를 바꿀 수 있다. `FIDS_ENDPOINT`는 서비스 주소까지만 주고, 뒤에 `/getPassengerDeparturesDeOdp`·`/getPassengerArrivalsDeOdp`가 붙는다. Worker는 로컬 workerd에서 이렇게 띄운다(원격 KV와 운영 Cron에는 연결되지 않는다).
 
 ```bash
 npx wrangler dev --test-scheduled --var SERVICE_KEY:test --var FIDS_ENDPOINT:http://127.0.0.1:4193/api
@@ -118,7 +118,7 @@ open saver/build/FIDS.saver                                 # 시스템 설정�
 
 ## 호출 한도
 
-공공데이터 API(개발 계정 하루 500회):
+공공데이터 API(개발 계정, 상세기능마다 하루 500회). 출발과 도착은 한도가 따로이고, 각각 아래만큼 쓴다:
 
 | 조회 | 하루 횟수 |
 |---|---|

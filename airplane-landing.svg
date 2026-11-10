@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <rect x="0.9" y="0.9" width="46.2" height="46.2" rx="3.3" stroke="#FFFFFF" stroke-width="1.8" />
+  <g transform="translate(2.9 3.47) scale(0.14 0.156)" fill="#FFFFFF">
+    <g transform="translate(152.5 102.5) scale(0.84) translate(-152.5 -102.5)"><path d="M282 57 H265 C261 57 258 59 256 63 L240 98 L173 110 L196 25 C198 17 196 13 190 13 H180 C173 13 169 15 164 22 L108 122 L34 137 C21 139 15 148 15 160 C15 171 21 178 32 178 L47 178 L47 182 C47 188 51 192 57 192 C63 192 67 188 67 182 L67 174 L260 132 C265 131 269 127 271 121 L288 66 C290 61 287 57 282 57 Z" /></g><g transform="translate(18.5 0) translate(109.5 232.5) scale(0.90) translate(-109.5 -232.5)"><rect x="20" y="224" width="179" height="17" rx="8.5" /></g></g>
+</svg>

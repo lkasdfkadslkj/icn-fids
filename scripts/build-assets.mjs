@@ -7,7 +7,7 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(new URL('./logos/', dist), { recursive: true });
-for (const name of ['index.html', 'tiles.json', 'airplane-icon-white.svg']) {
+for (const name of ['index.html', 'tiles.json', 'airplane-icon-white.svg', 'airplane-landing.svg']) {
   copyFileSync(new URL(name, root), new URL(name, dist));
 }
 
@@ -24,4 +24,4 @@ for (const name of readdirSync(new URL('./logos/', root)).sort()) {
 
 // Node 서버와 같이 로고는 하루 동안 캐시한다. 로고를 바꾸면 index.html의 LOGO_VERSION을 올린다.
 writeFileSync(new URL('./_headers', dist), '/logos/*\n  Cache-Control: public, max-age=86400\n');
-console.log(`dist/: 화면 파일 3개, 로고 ${logos}개`);
+console.log(`dist/: 화면 파일 4개, 로고 ${logos}개`);

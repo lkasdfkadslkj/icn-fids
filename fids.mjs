@@ -20,6 +20,21 @@ const statusLabel = (remark) => {
   return STATUS_LABELS[remark] ?? 'Go To Gate';
 };
 
+// 도착 현황. 결항·회항은 영문 표기를 아직 응답에서 보지 못해 나올 법한 두 표기를 모두 받는다.
+// 여기에 없는 값은 받은 그대로 보여 준다.
+const ARRIVAL_STATUS_LABELS = {
+  Arrived: 'Arrived',
+  Landing: 'Landed',
+  Landed: 'Landed',
+  Delayed: 'Delayed',
+  Delay: 'Delayed',
+  Cancelled: 'Cancelled',
+  Cancel: 'Cancelled',
+  Diverted: 'Diverted',
+  Divert: 'Diverted',
+};
+const arrivalStatusLabel = (remark) => (remark ? ARRIVAL_STATUS_LABELS[remark] ?? remark : '');
+
 // 날짜와 일시는 자릿수가 같은 숫자 문자열이라 그대로 비교하면 된다.
 // localeCompare는 처음 부를 때 정렬 규칙을 준비하느라 수 ms를 쓰는데, Workers는 실행마다 CPU 한도가 10ms다.
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -47,17 +62,28 @@ export function searchDays(nowMs) {
 
 export const previousDay = (nowMs) => kstStamp(nowMs - DAY_MS).slice(0, 8);
 
-// 시각이 지났다는 이유로는 내리지 않는다. 출발 처리되거나 정상 응답에서 빠질 때까지 남는다.
-const isDisplayed = (item) => item.codeshare === 'Master' && item.remark !== 'Departure';
+// 도착 처리(Arrived)된 편은 도착 시각(변경 시각, 없으면 예정 시각)에서 60분 동안만 남긴다.
+// 도착에는 출발의 Departure처럼 목록에서 빠지는 상태가 없고, API가 하루치를 통째로 주기 때문이다.
+const ARRIVED_SHOWN_MS = 60 * 60 * 1000;
+
+// 출발편은 시각이 지났다는 이유로는 내리지 않는다. 출발 처리되거나 정상 응답에서 빠질 때까지 남는다.
+// 국제선 전광판이라 국내선(typeOfFlight 'D')은 싣지 않는다. 값이 없는 행은 국제선으로 본다.
+// Departure는 출발 응답에만, Arrived는 도착 응답에만 오므로 한 조건으로 두 목록을 다 거른다.
+export const isDisplayed = (item, nowMs) =>
+  item.codeshare === 'Master' &&
+  item.typeOfFlight !== 'D' &&
+  item.remark !== 'Departure' &&
+  !(item.remark === 'Arrived' && nowMs !== undefined &&
+    (item.estimatedDateTime || item.scheduleDateTime) <= kstStamp(nowMs - ARRIVED_SHOWN_MS));
 
 // 전광판에 남아 있는 편이 있는지 본다. 남아 있는 동안은 그 날짜를 계속 조회해, 응답에서 빠지면 따라 내린다.
-export const hasPending = (items) => items.some(isDisplayed);
+export const hasPending = (items, nowMs) => items.some((item) => isDisplayed(item, nowMs));
 
 // 이번 수집에서 조회할 날짜. 전날은 아직 본 적이 없거나 전광판에 남은 편이 있을 때만 덧붙인다.
 export function pollDays(days, nowMs, lastPreviousDayPollMs = 0) {
   const dates = searchDays(nowMs);
   const yesterday = previousDay(nowMs);
-  const unresolved = !days[yesterday] || hasPending(days[yesterday]);
+  const unresolved = !days[yesterday] || hasPending(days[yesterday], nowMs);
   const polledYesterday =
     !dates.includes(yesterday) && unresolved && nowMs - lastPreviousDayPollMs >= PREVIOUS_DAY_POLL_MS;
   return { dates: polledYesterday ? [yesterday, ...dates] : dates, polledYesterday };
@@ -115,8 +141,12 @@ export const airlineCodes = (items) => [
 const LOCAL_LANG_TAGS = { J: 'ja', C: 'zh' };
 
 // T1·T2를 가리지 않고 표시 대상 전체를 예정 일시 순으로 돌려준다. 터미널은 화면에서 고른다.
-// 현재 시각을 쓰지 않으므로 같은 입력에는 언제나 같은 결과가 나온다.
-export function buildBoard(items, { ko = {}, local = {}, languages = {}, gateChanges = new Set() } = {}) {
+// 출발과 도착은 같은 모양의 행이다. 도착에서 to·toKo·toLocal은 출발지이고, exit(출구)가 더 붙는다.
+// 현재 시각은 도착 처리된 편을 내릴 때만 쓴다. 출발 목록은 같은 입력에 언제나 같은 결과가 나온다.
+export function buildBoard(
+  items,
+  { ko = {}, local = {}, languages = {}, gateChanges = new Set(), arrivals = false, now } = {},
+) {
   const codeshares = new Map();
   for (const item of items) {
     if (item.codeshare !== 'Slave') continue;
@@ -127,7 +157,7 @@ export function buildBoard(items, { ko = {}, local = {}, languages = {}, gateCha
   const ids = flightIds(items);
   return items
     .map((item, i) => ({ item, id: ids[i], terminal: TERMINAL_OF[item.terminalid] }))
-    .filter(({ item, terminal }) => terminal && isDisplayed(item))
+    .filter(({ item, terminal }) => terminal && isDisplayed(item, now))
     .sort((a, b) => byText(a.item.scheduleDateTime, b.item.scheduleDateTime))
     .map(({ item, id, terminal }) => ({
       id,
@@ -147,6 +177,7 @@ export function buildBoard(items, { ko = {}, local = {}, languages = {}, gateCha
       counters: item.chkinrange ?? '',
       gate: item.gatenumber ?? '',
       gateChanged: gateChanges.has(id),
-      status: statusLabel(item.remark),
+      ...(arrivals && { exit: item.exitnumber ?? '' }),
+      status: arrivals ? arrivalStatusLabel(item.remark) : statusLabel(item.remark),
     }));
 }

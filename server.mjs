@@ -24,7 +24,13 @@ const KEEP_ALIVE_URL = process.env.RENDER_EXTERNAL_URL;
 const serviceKey =
   process.env.SERVICE_KEY ?? readFileSync(join(homedir(), '.config/icn-fids/key'), 'utf8').trim();
 const page = readFileSync(new URL('./index.html', import.meta.url));
-const brandIcon = readFileSync(new URL('./airplane-icon-white.svg', import.meta.url));
+// 상단 바의 출발·도착 아이콘
+const brandIcons = new Map(
+  ['airplane-icon-white.svg', 'airplane-landing.svg'].map((name) => [
+    `/${name}`,
+    readFileSync(new URL(`./${name}`, import.meta.url)),
+  ]),
+);
 
 const LOGO_DIR = fileURLToPath(new URL('./logos/', import.meta.url));
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
@@ -147,14 +153,18 @@ async function poll() {
     const items = allItems(state.days);
     const irregular = items.length - new Set(items.filter((item) => item.fid).map((item) => item.fid)).size;
     if (irregular) console.error(`fid가 없거나 겹치는 항공편 ${irregular}건`);
-    console.log(`${new Date(state.updatedAt).toISOString()} ${dates.join('·')} 조회, ${items.length}건 보관`);
+    const arrivalCount = allItems(state.arrivals.days).length;
+    console.log(
+      `${new Date(state.updatedAt).toISOString()} 출발 ${dates.join('·')}, 도착 ${result.arrivalDates.join('·')} 조회, ` +
+        `출발 ${items.length}건·도착 ${arrivalCount}건 보관`,
+    );
   } catch (err) {
     pollFailed = true;
     console.error(`갱신 실패: ${err.message}`);
     return;
   }
   await updateAirportNames(dates);
-  await collectLogos(airlineCodes(allItems(state.days)));
+  await collectLogos(airlineCodes([...allItems(state.days), ...allItems(state.arrivals.days)]));
 }
 
 const server = createServer((req, res) => {
@@ -165,9 +175,9 @@ const server = createServer((req, res) => {
   } else if (url.pathname === '/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(page);
-  } else if (url.pathname === '/airplane-icon-white.svg') {
+  } else if (brandIcons.has(url.pathname)) {
     res.writeHead(200, { 'content-type': 'image/svg+xml' });
-    res.end(brandIcon);
+    res.end(brandIcons.get(url.pathname));
   } else if (url.pathname === '/tiles.json') {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     res.end(tilesJson);

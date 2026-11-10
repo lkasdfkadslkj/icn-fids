@@ -1,9 +1,10 @@
 // 공공데이터 수집과 전광판 응답 생성. Node 서버와 Cloudflare Worker가 같이 쓰도록 fetch와 Web Crypto만 사용한다.
 // 파일·KV 저장, 타이머, HTTP 서버는 각 플랫폼 어댑터(server.mjs, worker.mjs)가 맡는다.
-import { allItems, buildBoard, flightIds, mergeDays, pollDays, trackGateChanges } from './fids.mjs';
+import { allItems, buildBoard, flightIds, isDisplayed, mergeDays, pollDays, trackGateChanges } from './fids.mjs';
 
-export const DEFAULT_ENDPOINT =
-  'https://apis.data.go.kr/B551177/StatusOfPassengerFlightsDeOdp/getPassengerDeparturesDeOdp';
+// 서비스 주소. 출발·도착은 이 뒤에 붙는 오퍼레이션 이름만 다르다. FIDS_ENDPOINT로 바꿀 때도 이 부분까지만 준다.
+export const DEFAULT_ENDPOINT = 'https://apis.data.go.kr/B551177/StatusOfPassengerFlightsDeOdp';
+const OPERATIONS = { departures: 'getPassengerDeparturesDeOdp', arrivals: 'getPassengerArrivalsDeOdp' };
 export const POLL_MS = 5 * 60 * 1000;
 export const STALE_AFTER_MS = 2 * POLL_MS;
 const SCHEMA_VERSION = 1;
@@ -14,7 +15,7 @@ const isRow = (row) => typeof row?.flightId === 'string' && /^\d{12}$/.test(row?
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-async function fetchPage(day, lang, pageNo, { endpoint = DEFAULT_ENDPOINT, serviceKey, signal }) {
+async function fetchPage(day, lang, pageNo, { endpoint = DEFAULT_ENDPOINT, operation = 'departures', serviceKey, signal }) {
   const params = new URLSearchParams({
     serviceKey,
     pageNo: String(pageNo),
@@ -27,7 +28,7 @@ async function fetchPage(day, lang, pageNo, { endpoint = DEFAULT_ENDPOINT, servi
     inqtimechcd: 'S',
   });
   const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-  const res = await fetch(`${endpoint}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  const res = await fetch(`${endpoint}/${OPERATIONS[operation]}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.arrayBuffer();
 }
@@ -63,12 +64,13 @@ export async function fetchDay(day, { lang = 'E', known, ...options } = {}) {
   return { rows, digest: pages === 1 ? digest : null };
 }
 
-// 전광판을 만드는 데 필요한 행과 값만 남긴다. 출발 처리된 편과, 표시할 편의 공동운항편 중 첫 편이 아닌 것은 버린다.
+// 전광판을 만드는 데 필요한 행과 값만 남긴다. 출발 처리된 편, 도착 처리 후 60분이 지난 편, 국내선,
+// 표시할 편의 공동운항편 중 첫 편이 아닌 것은 버린다.
 // buildBoard가 내는 결과는 전체 행을 넣었을 때와 같고, 보관 크기와 수집 때마다 드는 계산이 크게 준다.
-export function compactRows(rows) {
+export function compactRows(rows, nowMs) {
   const live = new Set();
   for (const row of rows) {
-    if (row.codeshare === 'Master' && row.remark !== 'Departure') live.add(`${row.flightId}|${row.scheduleDateTime}`);
+    if (isDisplayed(row, nowMs)) live.add(`${row.flightId}|${row.scheduleDateTime}`);
   }
   const labelled = new Set();
   const kept = [];
@@ -86,24 +88,38 @@ export function compactRows(rows) {
       airportCode: row.airportCode,
       chkinrange: row.chkinrange,
       gatenumber: row.gatenumber,
+      exitnumber: row.exitnumber, // 도착만
       codeshare: row.codeshare,
       masterflightid: row.masterflightid,
       remark: row.remark,
       terminalid: row.terminalid,
+      typeOfFlight: row.typeOfFlight,
     });
   }
   return kept;
 }
+
+// 도착편 보관분. 출발과 같은 방식으로 날짜별 행, 응답 지문, 전날 조회 시각을 따로 둔다.
+const emptyArrivals = () => ({ lastPreviousDayPoll: 0, days: {}, digests: {} });
 
 export const emptyState = () => ({
   schemaVersion: SCHEMA_VERSION,
   runAt: 0, // 마지막으로 반영된 수집의 시작 시각. 늦게 도착한 옛 실행을 가려내고 복구할 때 세대를 확인하는 데 쓴다
   updatedAt: null, // 마지막 정상 수집 시각
   lastPreviousDayPoll: 0,
-  days: {}, // 조회 날짜(YYYYMMDD) → 그 날짜의 마지막 정상 응답에서 남긴 행
+  days: {}, // 조회 날짜(YYYYMMDD) → 그 날짜의 마지막 정상 응답에서 남긴 출발편 행
   digests: {}, // 조회 날짜 → 그 응답의 지문
   gateChanges: [],
+  arrivals: emptyArrivals(),
 });
+
+const validDays = (days) => days && Object.values(days).every((rows) => Array.isArray(rows) && rows.every(isRow));
+
+// 도착편을 수집하기 전에 저장된 파일에는 arrivals가 없다. 없거나 형식이 맞지 않으면 처음부터 모은다.
+function restoreArrivals(saved) {
+  if (!validDays(saved?.days)) return emptyArrivals();
+  return { lastPreviousDayPoll: saved.lastPreviousDayPoll ?? 0, days: { ...saved.days }, digests: { ...saved.digests } };
+}
 
 // 저장해 둔 상태를 읽는다. 날짜별로 나누기 전(items)이나 fid만으로 게이트 이력을 적던 때의 파일도 받아들인다.
 export function restoreState(saved) {
@@ -111,13 +127,14 @@ export function restoreState(saved) {
   const days = Array.isArray(saved.items)
     ? Object.groupBy(saved.items, (item) => String(item?.scheduleDateTime).slice(0, 8))
     : saved.days;
-  if (!days || !Object.values(days).every((rows) => Array.isArray(rows) && rows.every(isRow))) throw new Error('형식 오류');
+  if (!validDays(days)) throw new Error('형식 오류');
   const state = { ...emptyState(), updatedAt: saved.updatedAt, days: { ...days } };
   if (saved.schemaVersion === SCHEMA_VERSION) {
     state.runAt = saved.runAt ?? 0;
     state.lastPreviousDayPoll = saved.lastPreviousDayPoll ?? 0;
     state.digests = { ...saved.digests };
     state.gateChanges = saved.gateChanges ?? [];
+    state.arrivals = restoreArrivals(saved.arrivals);
     return state;
   }
   // 이전 형식: fid만으로 적힌 게이트 이력을 지금의 ID로 옮기고, 행은 필요한 것만 남긴다.
@@ -129,39 +146,59 @@ export function restoreState(saved) {
   return state;
 }
 
-// 한 번의 수집. 조회할 날짜를 하나라도 다 받지 못하면 예외를 던지고 상태는 바뀌지 않는다.
-export async function collect(state, { now = Date.now(), ...options } = {}) {
-  const { dates, polledYesterday } = pollDays(state.days, now, state.lastPreviousDayPoll);
-  const results = await Promise.all(dates.map((date) => fetchDay(date, { ...options, known: state.digests[date] })));
+// 출발이나 도착 한쪽의 수집. part는 { days, digests, lastPreviousDayPoll }이다.
+async function collectPart(part, operation, now, options) {
+  const { dates, polledYesterday } = pollDays(part.days, now, part.lastPreviousDayPoll);
+  const results = await Promise.all(
+    dates.map((date) => fetchDay(date, { ...options, operation, known: part.digests[date] })),
+  );
   const fetched = {};
   const digests = {};
   dates.forEach((date, i) => {
-    fetched[date] = results[i].unchanged ? state.days[date] : compactRows(results[i].rows);
+    fetched[date] = results[i].unchanged ? part.days[date] : compactRows(results[i].rows, now);
     if (results[i].digest) digests[date] = results[i].digest;
   });
-  const days = mergeDays(state.days, fetched, now);
-  const gateChanges = trackGateChanges(allItems(state.days), allItems(days), now, new Set(state.gateChanges));
+  const days = mergeDays(part.days, fetched, now);
   return {
     dates,
+    lastPreviousDayPoll: polledYesterday ? now : part.lastPreviousDayPoll,
+    days,
+    // 이번에 조회하지 않은 날짜의 지문은 그대로 두고, 보관에서 빠진 날짜의 것은 버린다.
+    digests: Object.fromEntries(
+      Object.keys(days).map((day) => [day, day in fetched ? digests[day] : part.digests[day]]).filter(([, digest]) => digest),
+    ),
+  };
+}
+
+// 한 번의 수집. 출발·도착 중 조회할 날짜를 하나라도 다 받지 못하면 예외를 던지고 상태는 바뀌지 않는다.
+export async function collect(state, { now = Date.now(), ...options } = {}) {
+  const [departures, arrivals] = await Promise.all([
+    collectPart(state, 'departures', now, options),
+    collectPart(state.arrivals ?? emptyArrivals(), 'arrivals', now, options),
+  ]);
+  const gateChanges = trackGateChanges(allItems(state.days), allItems(departures.days), now, new Set(state.gateChanges));
+  return {
+    dates: departures.dates,
+    arrivalDates: arrivals.dates,
     state: {
       schemaVersion: SCHEMA_VERSION,
       runAt: now,
       updatedAt: Date.now(),
-      lastPreviousDayPoll: polledYesterday ? now : state.lastPreviousDayPoll,
-      days,
-      // 이번에 조회하지 않은 날짜의 지문은 그대로 두고, 보관에서 빠진 날짜의 것은 버린다.
-      digests: Object.fromEntries(
-        Object.keys(days).map((day) => [day, day in fetched ? digests[day] : state.digests[day]]).filter(([, digest]) => digest),
-      ),
+      lastPreviousDayPoll: departures.lastPreviousDayPoll,
+      days: departures.days,
+      digests: departures.digests,
       gateChanges: [...gateChanges],
+      arrivals: { lastPreviousDayPoll: arrivals.lastPreviousDayPoll, days: arrivals.days, digests: arrivals.digests },
     },
   };
 }
 
 // 공개 응답 본문과 ETag. ETag는 본문으로만 만들므로 수집 시각이 바뀌어도 내용이 같으면 같은 값이다.
-export async function renderBoard(state, names = {}) {
+// 도착 목록은 도착 후 60분이 지난 편을 빼야 해서 만드는 시각을 쓴다. 수집 때마다 다시 만든다.
+export async function renderBoard(state, names = {}, now = Date.now()) {
   const flights = buildBoard(allItems(state.days), { ...names, gateChanges: new Set(state.gateChanges) });
-  const body = JSON.stringify({ flights });
+  const arrivals = buildBoard(allItems(state.arrivals?.days ?? {}), { ...names, arrivals: true, now });
+  const body = JSON.stringify({ flights, arrivals });
   const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(body));
   const etag = `"${btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}"`;
   return { body, etag };

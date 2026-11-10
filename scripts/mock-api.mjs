@@ -14,6 +14,7 @@ const AIRPORTS = [
   ['KIX', 'OSAKA/KANSAI'], ['NRT', 'TOKYO/NARITA'], ['BKK', 'BANGKOK'], ['PVG', 'SHANGHAI/PUDONG'], ['PEK', 'BEIJING'],
   ['SIN', 'SINGAPORE'], ['JFK', 'NEW YORK'], ['ATL', 'ATLANTA'], ['SYD', 'SYDNEY'], ['CTS', 'SAPPORO'],
 ];
+const DOMESTIC_AIRPORTS = [['PUS', 'BUSAN'], ['CJU', 'JEJU']];
 
 const pad = (n, width = 2) => String(n).padStart(width, '0');
 const stamp = (day, minutes) => `${day}${pad(Math.floor(minutes / 60))}${pad(minutes % 60)}`;
@@ -38,7 +39,9 @@ function rowsFor(day) {
   const dayOffset = day < today ? -1440 : day > today ? 1440 : 0;
   const rows = [];
   for (let i = 0, minutes = 5; minutes < 1440; i++, minutes += INTERVAL_MIN) {
-    const [airportCode, airport] = AIRPORTS[i % AIRPORTS.length];
+    // 국내선이 전광판에서 빠지는지 볼 수 있게 몇 편은 국내선으로 둔다.
+    const domestic = i % 13 === 5;
+    const [airportCode, airport] = domestic ? DOMESTIC_AIRPORTS[i % DOMESTIC_AIRPORTS.length] : AIRPORTS[i % AIRPORTS.length];
     const flightId = `${AIRLINES[i % AIRLINES.length]}${pad(100 + i, 3)}`;
     const scheduleDateTime = stamp(day, minutes);
     const remark = remarkFor(i, minutes + dayOffset - nowMinutes);
@@ -56,6 +59,7 @@ function rowsFor(day) {
       masterflightid: '',
       remark,
       terminalid: i % 2 ? 'P03' : i % 4 ? 'P02' : 'P01',
+      typeOfFlight: domestic ? 'D' : 'I',
     };
     rows.push(row);
     if (i % 5 === 0) {
@@ -65,11 +69,62 @@ function rowsFor(day) {
   return rows;
 }
 
+// 도착편. 실제 응답처럼 도착 처리(Arrived)된 편도 하루치에 그대로 남는다. 결항·회항은 한 시간 뒤 응답에서 뺀다.
+// 결항·회항의 실제 영문 표기는 아직 보지 못해 화면이 받는 표기(Cancelled, Diverted)로 둔다.
+function arrivalRemarkFor(i, minutesLeft) {
+  if (i % 23 === 7) return minutesLeft < -60 ? null : 'Cancelled';
+  if (i % 29 === 11) return minutesLeft < -60 ? null : 'Diverted';
+  if (minutesLeft <= 0) return 'Arrived';
+  if (minutesLeft <= 10) return 'Landing';
+  if (i % 11 === 3) return 'Delayed';
+  return '';
+}
+
+function arrivalRowsFor(day) {
+  const now = new Date(Date.now() + KST_OFFSET_MS);
+  const today = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}`;
+  const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const dayOffset = day < today ? -1440 : day > today ? 1440 : 0;
+  const rows = [];
+  for (let i = 0, minutes = 3; minutes < 1440; i++, minutes += INTERVAL_MIN) {
+    const domestic = i % 13 === 5;
+    const [airportCode, airport] = domestic ? DOMESTIC_AIRPORTS[i % DOMESTIC_AIRPORTS.length] : AIRPORTS[(i * 7) % AIRPORTS.length];
+    const flightId = `${AIRLINES[(i * 3) % AIRLINES.length]}${pad(500 + i, 3)}`;
+    const late = i % 11 === 3 && minutes + 35 < 1440;
+    const arrival = late ? minutes + 35 : minutes;
+    const remark = arrivalRemarkFor(i, arrival + dayOffset - nowMinutes);
+    if (remark === null) continue;
+    const row = {
+      fid: `A${day}${pad(i, 4)}`,
+      flightId,
+      scheduleDateTime: stamp(day, minutes),
+      estimatedDateTime: stamp(day, arrival),
+      airport,
+      airportCode,
+      gatenumber: String(i % 2 ? 230 + (i % 38) : 6 + (i % 44)),
+      carousel: String(1 + (i % 20)),
+      exitnumber: domestic ? 'Domestic Flight' : 'ABCDE'[i % 5],
+      codeshare: 'Master',
+      masterflightid: '',
+      remark,
+      terminalid: i % 2 ? 'P03' : i % 4 ? 'P02' : 'P01',
+      typeOfFlight: domestic ? 'D' : 'I',
+    };
+    rows.push(row);
+    if (i % 4 === 0) {
+      rows.push({ ...row, fid: `${row.fid}S`, flightId: `${PARTNERS[i % PARTNERS.length]}${8000 + i}`, codeshare: 'Slave', masterflightid: flightId });
+    }
+  }
+  return rows;
+}
+
+// 서버는 FIDS_ENDPOINT 뒤에 오퍼레이션 이름을 붙여 부른다. 이름에 Arrivals가 있으면 도착편을 준다.
 createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const day = url.searchParams.get('searchday') ?? '';
-  const items = /^\d{8}$/.test(day) && url.searchParams.get('pageNo') === '1' ? rowsFor(day) : [];
-  const totalCount = /^\d{8}$/.test(day) ? rowsFor(day).length : 0;
+  const build = url.pathname.includes('Arrivals') ? arrivalRowsFor : rowsFor;
+  const items = /^\d{8}$/.test(day) && url.searchParams.get('pageNo') === '1' ? build(day) : [];
+  const totalCount = /^\d{8}$/.test(day) ? build(day).length : 0;
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ response: { header: { resultCode: '00', resultMsg: 'NORMAL SERVICE.' }, body: { totalCount, items } } }));
 }).listen(PORT, '127.0.0.1', () => console.log(`가상 API http://127.0.0.1:${PORT}/api`));
