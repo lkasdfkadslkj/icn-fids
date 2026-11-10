@@ -41,7 +41,7 @@ export function searchDays(nowMs) {
   const hour = Number(kstStamp(nowMs).slice(8, 10));
   const offsets = [0];
   if (hour < 3) offsets.unshift(-1); // 전날 편이 자정을 넘겨 지연된 경우
-  if (hour >= 20) offsets.push(1); // 다음날 새벽 출발편
+  if (hour >= 18) offsets.push(1); // 오후 6시부터 다음날 출발편도 조회한다
   return offsets.map((d) => kstStamp(nowMs + d * DAY_MS).slice(0, 8));
 }
 
