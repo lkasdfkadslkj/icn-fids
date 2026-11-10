@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ICN Departures</title>
+<title>ICN FIDS</title>
 <style>
   :root {
     --bar: #338be9;
@@ -937,7 +937,6 @@
     document.getElementById('brand-ja').textContent = names.ja;
     document.getElementById('brand-en').textContent = names.en;
     document.querySelector('.brand').setAttribute('aria-label', `${names.ko} ${names.en}`);
-    document.title = `ICN ${names.en}`;
     renderBoard();
   }
 
