@@ -16,6 +16,7 @@
     --amber: #ffc94d;
     --seg-off: rgba(10, 56, 130, .38);
     --alert: #e8533f;
+    --gate-changed: #6ef7c6; /* 전광판 사진의 민트빛 초록. 사진은 노출로 하얗게 떠서 채도를 올렸다 */
     --squeeze: .9;
   }
   * { box-sizing: border-box; }
@@ -38,13 +39,19 @@
     background: var(--bar);
   }
   header > * { zoom: var(--bar-scale, 1); }
-  .brand { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 700; }
+  .brand { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 0 0 10px; font-weight: 700; }
   /* 크기와 간격은 실제 전광판 사진에서 바 높이 대비로 쟀다. */
-  .brand-icon { flex: none; width: 46px; height: 46px; }
-  .brand-ko { font-size: 31px; letter-spacing: .02em; }
-  .brand-sub { display: flex; flex-direction: column; margin-left: -2px; line-height: 1.05; }
-  .brand-cjk { margin-bottom: 2px; padding-bottom: 2px; border-bottom: 1px solid rgba(255, 255, 255, .85); font-size: 18px; font-weight: 600; }
-  .brand-en { font-size: 23.5px; font-weight: 500; }
+  .brand-icon { flex: none; width: 40px; height: 40px; }
+  .brand-ko { margin-left: 3px; font-size: 29.5px; letter-spacing: .06em; }
+  .brand-sub { display: flex; flex-direction: column; margin-left: 1px; line-height: 1.05; }
+  .brand-cjk { margin-bottom: 2px; padding-bottom: 2px; border-bottom: 1px solid rgba(255, 255, 255, .85); font-size: 18px; font-weight: 400; }
+  /* 한글 글꼴에 일부 한자만 있어 글자마다 글꼴이 섞이지 않도록 언어별 글꼴을 지정한다. */
+  .brand-cjk [lang="zh-Hans"], html[data-phase="local"] .squeeze[lang="zh"] { font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+  .brand-cjk [lang="ja"], html[data-phase="local"] .squeeze[lang="ja"] { font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif; }
+  .brand-en { margin-bottom: -2px; font-size: 23px; font-weight: 400; transform: scaleY(.9); transform-origin: top left; }
+  /* 좌우 여백은 JS가 전광판 첫 열과 마지막 열 위치로 정한다 */
+  header.aligned .brand { margin-left: 0; }
+  header.aligned #clock { margin-right: 0; }
   header { cursor: pointer; }
   header:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
   #settings { width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
@@ -61,7 +68,11 @@
   .segmented button[aria-pressed="true"] { background: #1668c7; }
   #foot { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
   #foot.stale { color: var(--amber); }
-  #clock { display: flex; align-items: center; gap: 4px; height: 38px; margin-left: auto; margin-right: 10px; }
+  .setting[hidden] { display: none; }
+  /* 시계와 바깥 여백을 나눠 가져 바 가운데에 놓인다. */
+  #notice { min-width: 0; margin-left: auto; padding: 4px 14px; overflow: hidden; border-radius: 4px; background: var(--alert); color: #fff; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+  #clock { flex: none; display: flex; align-items: center; gap: 4px; height: 38px; margin-left: auto; margin-right: 10px; }
+  html.hide-cursor, html.hide-cursor * { cursor: none !important; }
   .seg-digit { display: block; height: 100%; }
   .seg-digit polygon { fill: var(--seg-off); }
   .seg-digit polygon.on { fill: #fff; }
@@ -93,11 +104,14 @@
   .time, .new { --squeeze: .915; font-size: calc(var(--row) * .62); text-align: center; }
   .new { color: var(--amber); }
   .counters { color: var(--amber); text-align: center; }
+  .gate { color: #fff; text-align: center; }
+  .gate.changed { color: var(--gate-changed); }
   .status { padding: 0; color: #fff; text-align: center; }
   /* 실제 전광판 글자는 높이는 같고 폭만 약 10% 좁다. 폭을 되돌려 잡아 칸 안을 그대로 채운다. */
   .squeeze, .squeeze-inline { transform: scaleX(var(--squeeze)); transform-origin: left center; }
   .squeeze { display: block; width: calc(100% / var(--squeeze)); overflow: hidden; text-overflow: ellipsis; }
   .squeeze-inline { display: inline-block; vertical-align: middle; }
+  .flight-cell { text-overflow: clip; } /* 압축 전 폭으로 넘친다고 판단해 편명 전체가 …로 바뀌는 것을 막는다 */
   .squeeze.sliding { text-overflow: clip; }
   html[data-phase="local"] [data-local] { --squeeze: 1; }
   html[lang="ko"] [data-ko] { --squeeze: 1; } /* 한글은 전광판에서도 압축하지 않는다 */  .chip { display: block; height: calc(var(--row) * .9); line-height: calc(var(--row) * .9); background: var(--alert); color: #fff; text-align: center; }
@@ -118,13 +132,17 @@
   }
   .strip-time { position: absolute; right: calc(var(--row) * .4); color: var(--amber); transform: scaleX(var(--squeeze)); transform-origin: right center; }
   .empty { padding: 24px 16px; color: var(--muted); font-size: 17px; }
+  /* 좁은 화면은 표 영역만 스크롤하고, 상단 바와 열 제목 줄은 제자리에 둔다.
+     위쪽 여백이 있으면 고정된 제목 줄 위로 스크롤된 행이 비치므로 없앤다. */
   @media (max-width: 999px) {
-    html, body { height: auto; }
-    main { justify-content: flex-start; overflow-x: auto; }
+    main { align-items: flex-start; justify-content: flex-start; padding-top: 0; overflow: auto; }
+    .column-head { position: sticky; top: 0; z-index: 1; background: #050d18; }
   }
   @media (max-width: 520px) {
     header { gap: 8px; padding: 0 8px; }
+    .brand { margin-left: 0; }
     .brand-icon { width: 30px; height: 30px; }
+    #notice { padding: 2px 6px; font-size: 13px; }
     #clock { margin-right: 0; height: 25px; gap: 2px; }
     .seg-colon { gap: 6px; margin: 0 2px; }
     .seg-colon i { width: 3px; height: 3px; }
@@ -134,22 +152,14 @@
 <body>
 <header role="button" tabindex="0" aria-haspopup="dialog" aria-label="설정 열기">
   <h1 class="brand" aria-label="출발 Departures">
-    <svg class="brand-icon" viewBox="0 0 48 48" aria-hidden="true">
-      <rect x="2" y="2" width="44" height="44" rx="7" fill="none" stroke="#fff" stroke-width="2.5"/>
-      <g fill="#fff" transform="rotate(-20 24 22)">
-        <path d="M8 22c0-1.3 1-2.3 2.3-2.3H34c3.4 0 6.5 1 6.5 2.3s-3.1 2.3-6.5 2.3H10.300C9 24.300 8 23.300 8 22z"/>
-        <path d="M23 20.500 18 9.500h3.700l10 11z"/>
-        <path d="M23 23.500 19 33h3.300l8.700-9.500z"/>
-        <path d="M10.500 20.500 8.500 14.500h2.800l4.700 6z"/>
-      </g>
-      <path d="M10 38.500h28" stroke="#fff" stroke-width="2.500" stroke-linecap="round"/>
-    </svg>
+    <img class="brand-icon" src="/airplane-icon-white.svg" alt="">
     <span class="brand-ko" lang="ko">출발</span>
     <span class="brand-sub">
       <span class="brand-cjk"><span lang="zh-Hans">出发</span> <span lang="ja">出発</span></span>
       <span class="brand-en" lang="en">Departures</span>
     </span>
   </h1>
+  <div id="notice" role="status" hidden></div>
   <div id="clock"></div>
 </header>
 <main id="board"></main>
@@ -175,6 +185,12 @@
         <button type="button" data-mode="local">현지어</button>
       </div>
     </div>
+    <div class="setting" id="fullscreen-setting">
+      <span class="setting-label">화면</span>
+      <div class="segmented">
+        <button type="button" id="fullscreen" aria-pressed="false">전체화면</button>
+      </div>
+    </div>
     <div class="setting">
       <span class="setting-label">최근 업데이트</span>
       <span id="foot">--:--</span>
@@ -184,11 +200,24 @@
 <script>
   let terminal = new URLSearchParams(location.search).get('t') === 'T1' ? 'T1' : 'T2';
 
+  // 너비는 Gate를 뺀 일곱 칸의 합을 100으로 둔 비율이다.
+  // Gate는 좌우 여백이 있을 때만 다른 칸 너비를 그대로 둔 채 열을 그만큼 넓혀 덧붙인다.
+  const GATE_WIDTH = 8.5;
   const COLUMNS = [
-    ['Time', '예정', '7%'], ['New', '변경', '7%'], ['Flight', '운항편', '17%'], ['Codeshare', '공동운항', '17%'],
-    ['To', '도착지', '28%'], ['Counters', '체크인', '13%'], ['Status', '현황', '11%'],
+    ['Time', '예정', 7], ['New', '변경', 7], ['Flight', '운항편', 17], ['Codeshare', '공동운항', 17],
+    ['To', '도착지', 28], ['Counters', '체크인', 13], ['Gate', '탑승구', GATE_WIDTH], ['Status', '현황', 11],
   ];
-  const STATUS_KO = { 'Go To Gate': '탑승준비', Delayed: '지연' };  const LANG_ORDER = ['ko', 'en', 'local'];
+  const STATUS_KO = { 'Go To Gate': '탑승준비', Delayed: '지연', Cancelled: '결항' };
+  // 현지어 단계의 Status는 행선지 언어를 따른다. 중국어는 상단 제목처럼 간체를 쓴다.
+  const STATUS_LOCAL = {
+    ja: { 'Go To Gate': '搭乗準備', Delayed: '遅延', Cancelled: '欠航' },
+    zh: { 'Go To Gate': '准备登机', Delayed: '延误', Cancelled: '取消' },
+  };
+  const ALERT_STATUSES = new Set(['Delayed', 'Cancelled']);
+  const LANG_ORDER = ['ko', 'en', 'local'];
+  const MODES = ['auto', ...LANG_ORDER];
+  const MODE_STORAGE_KEY = 'fids.mode';
+  const CURSOR_IDLE_MS = 3000;
   const LANG_SECONDS = { ko: 8, en: 8, local: 8 };
   const SLIDE_EM_PER_SECOND = 3.5;
   const LOGO_VERSION = 6; // 로고 파일을 교체하면 올려서 브라우저 캐시를 무효화한다
@@ -199,8 +228,10 @@
 
   const board = document.getElementById('board');
   const foot = document.getElementById('foot');
+  const notice = document.getElementById('notice');
   const kstTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  let data = null;
+  let data = null; // 언제나 현재 선택한 터미널의 응답만 담는다
+  let showGate = false; // 배치를 잡을 때마다 여백을 보고 정한다
   let connectionLost = false;
   let lang = 'ko';
   let langTimer = null;
@@ -294,6 +325,7 @@
 
   function flightCell(id) {
     const td = document.createElement('td');
+    td.className = 'flight-cell';
     if (!id) return td;
     const code = id.slice(0, 2);
     const tile = document.createElement('span');
@@ -329,26 +361,33 @@
     const tr = document.createElement('tr');
     const status = document.createElement('td');
     status.className = 'status';
-    if (f.status === 'Delayed') {
+    const statusText = localized(f.status, STATUS_KO[f.status] ?? '', STATUS_LOCAL[f.toLocalLang]?.[f.status], f.toLocalLang);
+    if (ALERT_STATUSES.has(f.status)) {
       const chip = document.createElement('span');
       chip.className = 'chip';
-      chip.append(localized(f.status, STATUS_KO[f.status]));
+      chip.append(statusText);
       status.append(chip);
     } else {
-      status.append(localized(f.status, STATUS_KO[f.status] ?? ''));
+      status.append(statusText);
     }
     const to = document.createElement('td');
     to.append(localized(f.to, f.toKo, f.toLocal, f.toLocalLang));
-    tr.append(cell(f.time, 'time'), cell(f.new, 'new'), flightCell(f.flight), flightCell(f.codeshare), to, cell(f.counters, 'counters'), status);
+    tr.append(cell(f.time, 'time'), cell(f.new, 'new'), flightCell(f.flight), flightCell(f.codeshare), to, cell(f.counters, 'counters'));
+    if (showGate) tr.append(cell(f.gate, f.gateChanged ? 'gate changed' : 'gate'));
+    tr.append(status);
     return tr;
   }
+
+  const visibleColumns = () => COLUMNS.filter(([en]) => showGate || en !== 'Gate');
 
   function emptyTable() {
     const table = document.createElement('table');
     const colgroup = document.createElement('colgroup');
-    for (const [, , width] of COLUMNS) {
+    const columns = visibleColumns();
+    const total = columns.reduce((sum, [, , width]) => sum + width, 0);
+    for (const [, , width] of columns) {
       const col = document.createElement('col');
-      col.style.width = width;
+      col.style.width = `${(width / total) * 100}%`;
       colgroup.append(col);
     }
     table.append(colgroup);
@@ -359,7 +398,7 @@
     const table = emptyTable();
     table.className = 'column-head';
     const headRow = document.createElement('tr');
-    for (const [en, ko] of COLUMNS) {
+    for (const [en, ko] of visibleColumns()) {
       const th = document.createElement('th');
       th.append(localized(en, ko));
       headRow.append(th);
@@ -410,7 +449,8 @@
   // 창을 16:9 모니터 칸으로 나눈다. 칸이 16:9보다 세로로 길면 빈 공간 대신 행을 더 넣는다.
   function layoutMonitors() {
     const availW = innerWidth - 2 * GAP;
-    const cols = innerWidth >= 2400 ? 3 : innerWidth >= 1300 ? 2 : 1;
+    // 화면이 넓어도 2열까지만 써서 한 화면이 최대 2×2 모니터가 되게 한다.
+    const cols = innerWidth >= 1300 ? 2 : 1;
     const colW = (availW - GAP * (cols - 1)) / cols;
     const measure = (headH) => {
       const availH = innerHeight - CHROME_H - headH;
@@ -421,6 +461,9 @@
     };
     // 머리글 높이가 행 높이를 따라가므로, 머리글 없이 한 번 잰 행 높이로 자리를 잡는다.
     const { stacks, cellH, width, rowH } = measure(measure(0).rowH * HEAD_ROWS);
+    // 16:9 칸이 열 폭보다 좁아 좌우 여백이 남으면, 그 여백에 Gate 칸이 들어갈 때만 표시한다.
+    const gateW = width * (GATE_WIDTH / 100);
+    showGate = width + gateW <= colW;
     const rows = Math.max(1, Math.floor(cellH / rowH - STRIP_ROWS + 1e-6));
     // 하단 띠는 열마다 맨 아래 모니터에만 있고 위아래 모니터 사이 간격도 없다. 빠진 높이는 행 대신 상단 바에 준다.
     const stripH = rowH * STRIP_ROWS;
@@ -435,28 +478,56 @@
         section.classList.toggle('flip', offset % 2 === 1);
         monitors.push(section);
       }
-      columns.push(column(width, rowH, monitors));
+      columns.push(column(showGate ? width + gateW : width, rowH, monitors));
     }
     return columns;
   }
 
+  // 표 대신 띄울 안내문. 아직 못 받은 경우와 조회 실패, 실제로 0편인 경우를 구분한다.
+  function boardMessage() {
+    const received = Boolean(data?.updatedAt);
+    if (received && data.flights.length) return null;
+    if (received) return ['No departures to display', '표시할 출발편이 없습니다'];
+    if (connectionLost || data?.stale) return [`Could not load ${terminal} departures`, `${terminal} 출발편을 불러오지 못했습니다`];
+    return [`Loading ${terminal} departures`, `${terminal} 출발편을 불러오는 중입니다`];
+  }
+
   function render() {
-    if (!data) return;
-    setBarScale(1);
-    if (!data.flights.length) {
+    const message = boardMessage();
+    showGate = false;
+    if (message) {
       const empty = document.createElement('div');
       empty.className = 'empty';
-      empty.append(localized('No departures to display', '표시할 출발편이 없습니다'));
+      empty.append(localized(...message));
       board.replaceChildren(empty);
     } else if (innerWidth < 1000) {
+      setBarScale(1);
       const width = Math.max(innerWidth - 2 * GAP, NARROW_MIN);
       board.replaceChildren(column(width, width * ROW_RATIO, [monitor(data.flights, 1)]));
     } else {
       board.replaceChildren(...layoutMonitors());
     }
+    alignBrand();
     updateClock();
     updateFoot();
     if (lang !== 'ko') startMarquee();
+  }
+
+  // 제목 아이콘은 첫 열의 왼쪽 끝, 시계는 마지막 열의 오른쪽 끝에서 Time 칸 너비의 절반만큼 안쪽에 둔다.
+  // 좁은 창에서 표가 화면 밖으로 넘치면 오른쪽은 기본 간격을 기준으로 삼는다. 표가 없으면 기본 여백을 쓴다.
+  function alignBrand() {
+    const columns = board.querySelectorAll('.column');
+    const aligned = columns.length > 0;
+    bar.classList.toggle('aligned', aligned);
+    if (!aligned) {
+      bar.style.paddingLeft = bar.style.paddingRight = '';
+      return;
+    }
+    const inset = columns[0].querySelector('th').getBoundingClientRect().width / 2;
+    const left = columns[0].getBoundingClientRect().left;
+    const right = Math.max(GAP, bar.clientWidth - columns[columns.length - 1].getBoundingClientRect().right);
+    bar.style.paddingLeft = `${left + inset}px`;
+    bar.style.paddingRight = `${right + inset}px`;
   }
 
   function stopMarquee() {
@@ -487,15 +558,16 @@
     }
   }
 
+  // 표는 마지막 데이터를 계속 보여 주므로, 오래된 데이터라는 사실은 바에 따로 알린다.
   function updateFoot() {
-    if (connectionLost) {
-      foot.className = 'stale';
-      foot.textContent = '연결 끊김';
-    } else if (data) {
-      const updated = data.updatedAt ? kstTime.format(data.updatedAt) : '--:--';
-      foot.className = data.stale ? 'stale' : '';
-      foot.textContent = data.stale ? `갱신 실패 · 마지막 데이터 ${updated}` : updated;
-    }
+    const updated = data?.updatedAt ? kstTime.format(data.updatedAt) : null;
+    const [problemEn, problemKo] = connectionLost
+      ? ['Connection lost', '연결 끊김']
+      : data?.stale ? ['Update delayed', '갱신 지연'] : [];
+    foot.className = problemKo ? 'stale' : '';
+    foot.textContent = problemKo ? `${problemKo} · 마지막 데이터 ${updated ?? '없음'}` : updated ?? '--:--';
+    notice.hidden = !(problemKo && updated);
+    notice.textContent = lang === 'ko' ? `${problemKo} · ${updated} 기준` : `${problemEn} · as of ${updated}`;
   }
 
   function setLang(next) {
@@ -534,6 +606,22 @@
     advance();
   }
 
+  // 사생활 보호 모드 등에서 저장소가 막혀도 화면은 기본값으로 동작해야 한다.
+  function savedMode() {
+    try {
+      const mode = localStorage.getItem(MODE_STORAGE_KEY);
+      return MODES.includes(mode) ? mode : 'auto';
+    } catch {
+      return 'auto';
+    }
+  }
+
+  function saveMode(mode) {
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, mode);
+    } catch {}
+  }
+
   async function load() {
     const requested = terminal;
     try {
@@ -542,17 +630,28 @@
       if (!res.ok) throw new Error(res.status);
       const body = await res.json();
       if (requested !== terminal) return; // 응답을 기다리는 사이 터미널이 바뀌면 버린다
+      // 원본은 5분마다 바뀌므로 대부분의 조회는 같은 내용이다. 이때는 표를 그대로 둔다.
+      const unchanged = data && body.flights.length && JSON.stringify(body.flights) === JSON.stringify(data.flights);
       data = body;
       connectionLost = false;
-      render();
+      if (unchanged) updateFoot();
+      else render();
     } catch {
+      if (requested !== terminal) return;
       connectionLost = true;
-      updateFoot();
+      if (data) updateFoot();
+      else render();
     }
   }
 
+  // 응답이 오기 전까지 이전 터미널의 목록이 남지 않도록 먼저 비운다.
   function setTerminal(next) {
+    if (next !== terminal) {
+      data = null;
+      connectionLost = false;
+    }
     terminal = next;
+    render();
     history.replaceState(null, '', `?t=${next}`);
     for (const button of document.querySelectorAll('[data-terminal]')) {
       button.setAttribute('aria-pressed', String(button.dataset.terminal === next));
@@ -613,7 +712,10 @@
   }
 
   for (const button of document.querySelectorAll('.lang-switch button')) {
-    button.addEventListener('click', () => setMode(button.dataset.mode));
+    button.addEventListener('click', () => {
+      setMode(button.dataset.mode);
+      saveMode(button.dataset.mode);
+    });
   }
   for (const button of document.querySelectorAll('[data-terminal]')) {
     button.addEventListener('click', () => setTerminal(button.dataset.terminal));
@@ -632,9 +734,50 @@
   });
   document.getElementById('settings-close').addEventListener('click', () => settings.close());
 
+  // 전체화면에서는 전광판처럼 커서를 숨기고 화면이 꺼지지 않게 한다.
+  const fullscreenButton = document.getElementById('fullscreen');
+  let cursorTimer = null;
+  let wakeLock = null;
+
+  function revealCursor() {
+    clearTimeout(cursorTimer);
+    document.documentElement.classList.remove('hide-cursor');
+    if (!document.fullscreenElement || settings.open) return;
+    cursorTimer = setTimeout(() => document.documentElement.classList.add('hide-cursor'), CURSOR_IDLE_MS);
+  }
+
+  async function syncWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    if (!document.fullscreenElement || document.visibilityState !== 'visible') {
+      wakeLock?.release();
+      return;
+    }
+    if (wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch {}
+  }
+
+  document.getElementById('fullscreen-setting').hidden = !document.fullscreenEnabled;
+  fullscreenButton.addEventListener('click', () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+    document.documentElement.requestFullscreen().then(() => settings.close(), () => {});
+  });
+  document.addEventListener('fullscreenchange', () => {
+    fullscreenButton.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));    revealCursor();
+    syncWakeLock();
+  });
+  document.addEventListener('visibilitychange', syncWakeLock);
+  addEventListener('mousemove', revealCursor);
+  settings.addEventListener('close', revealCursor);
+
   buildClock();
   updateClock();
-  setMode('auto');
+  setMode(savedMode());
   setTerminal(terminal);
   setInterval(updateClock, 1000);
   setInterval(load, 30_000);
