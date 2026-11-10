@@ -79,7 +79,7 @@
   .seg-digit polygon { fill: var(--seg-off); }
   .seg-digit polygon.on {
     fill: #fff;
-    filter: drop-shadow(0 0 1px rgba(255, 255, 255, .95)) drop-shadow(0 0 3px rgba(255, 255, 255, .8)) drop-shadow(0 0 7px rgba(220, 245, 255, .55));
+    filter: var(--clock-glow);
   }
   .seg-colon { display: flex; flex-direction: column; gap: 10px; margin: 0 4px; }
   .seg-colon i { width: 4px; height: 4px; background: var(--seg-off); }
@@ -833,6 +833,16 @@
     svg.setAttribute('class', 'seg-digit');
     svg.setAttribute('viewBox', '0 0 60 100');
     svg.setAttribute('aria-hidden', 'true');
+    // WKWebView는 SVG 내부 도형의 CSS drop-shadow()를 표시하지 않아 SVG 필터로 그린다.
+    const glowId = `clock-glow-${clockDigits.length}`;
+    svg.style.setProperty('--clock-glow', `url(#${glowId})`);
+    svg.innerHTML = `<defs>
+      <filter id="${glowId}" filterUnits="userSpaceOnUse" x="-40" y="-40" width="140" height="180" color-interpolation-filters="sRGB">
+        <feDropShadow dx="0" dy="0" stdDeviation="1" flood-color="#fff" flood-opacity=".95"/>
+        <feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#fff" flood-opacity=".8"/>
+        <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#dcf5ff" flood-opacity=".55"/>
+      </filter>
+    </defs>`;
     const segments = SEGMENT_POINTS.map((points) => {
       const polygon = document.createElementNS(svgNS, 'polygon');
       polygon.setAttribute('points', points);
