@@ -2,6 +2,9 @@
 
 // P02는 탑승동 출발편으로, 체크인은 T1에서 한다.
 export const TERMINALS = { T1: ['P01', 'P02'], T2: ['P03'] };
+const TERMINAL_OF = Object.fromEntries(
+  Object.entries(TERMINALS).flatMap(([terminal, ids]) => ids.map((id) => [id, terminal])),
+);
 
 // 전광판 Status는 빈 값을 빼면 Delayed, Cancelled, Go To Gate 세 가지만 쓴다.
 const ALERT_LABELS = { Delay: 'Delayed', Cancel: 'Cancelled' };
@@ -11,8 +14,9 @@ const statusLabel = (remark) => {
 };
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const GRACE_MS = 60 * 60 * 1000; // 표시 시각이 이만큼 지난 편은 내린다
 const DAY_MS = 24 * 60 * 60 * 1000;
+// 03시 이후의 전날 조회는 하루 호출 한도를 넘지 않도록 15분에 한 번만 한다.
+const PREVIOUS_DAY_POLL_MS = 15 * 60 * 1000;
 // 예정 출발 3시간 전부터 바뀐 게이트만 변경으로 본다. 그 전의 재배정은 승객이 공항에 오기 전이라 알릴 필요가 없다.
 const GATE_WATCH_MS = 3 * 60 * 60 * 1000;
 
@@ -32,30 +36,64 @@ export function searchDays(nowMs) {
 
 export const previousDay = (nowMs) => kstStamp(nowMs - DAY_MS).slice(0, 8);
 
-const isDisplayed = (item, cutoff) =>
-  item.codeshare === 'Master' &&
-  item.remark !== 'Departure' &&
-  (item.estimatedDateTime || item.scheduleDateTime) >= cutoff;
+// 시각이 지났다는 이유로는 내리지 않는다. 출발 처리되거나 정상 응답에서 빠질 때까지 남는다.
+const isDisplayed = (item) => item.codeshare === 'Master' && item.remark !== 'Departure';
 
-// 자정을 넘겨 크게 지연된 전날 편이 아직 전광판에 남아 있는지 본다.
-export function hasPreviousDayOnBoard(items, nowMs) {
-  const day = previousDay(nowMs);
-  const cutoff = kstStamp(nowMs - GRACE_MS);
-  return items.some((item) => item.scheduleDateTime.startsWith(day) && isDisplayed(item, cutoff));
+// 전광판에 남아 있는 편이 있는지 본다. 남아 있는 동안은 그 날짜를 계속 조회해, 응답에서 빠지면 따라 내린다.
+export const hasPending = (items) => items.some(isDisplayed);
+
+// 이번 수집에서 조회할 날짜. 전날은 아직 본 적이 없거나 전광판에 남은 편이 있을 때만 덧붙인다.
+export function pollDays(days, nowMs, lastPreviousDayPollMs = 0) {
+  const dates = searchDays(nowMs);
+  const yesterday = previousDay(nowMs);
+  const unresolved = !days[yesterday] || hasPending(days[yesterday]);
+  const polledYesterday =
+    !dates.includes(yesterday) && unresolved && nowMs - lastPreviousDayPollMs >= PREVIOUS_DAY_POLL_MS;
+  return { dates: polledYesterday ? [yesterday, ...dates] : dates, polledYesterday };
 }
 
-// 직전 응답과 새 응답의 게이트를 편명 고유 코드(fid)로 비교해, 변경으로 기록된 편의 fid 집합을 돌려준다.
-// 한 번 기록된 편은 출발해 응답에서 빠질 때까지 유지한다. 비어 있다가 처음 배정된 것은 변경이 아니다.
+// 항공편은 조회 날짜별로 보관한다. 이번에 정상 조회한 날짜만 통째로 바꾸므로, 조회하지 않은 날짜의 편은
+// 응답에 없다는 이유로 사라지지 않는다. 전날보다 오래된 날짜는 다시 확인할 방법이 없어 내린다.
+export function mergeDays(days, fetched, nowMs) {
+  const oldest = previousDay(nowMs);
+  return Object.fromEntries(
+    Object.entries({ ...days, ...fetched }).filter(([day]) => day >= oldest).sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+
+export const allItems = (days) => Object.values(days).flat();
+
+// fid는 사흘치 응답 3,469건에 빠짐없이 있었고 운항일이 달라도 겹치지 않아 그대로 항공편 ID로 쓴다.
+// fid가 없거나 겹치는 예외에서도 편이 빠지거나 서로 덮어쓰지 않도록, 바뀌지 않는 편명과 예정 일시로 보완한다.
+// 변경 시각·게이트·상태처럼 운항 중에 바뀌는 값은 넣지 않는다.
+export function flightIds(items) {
+  const fallback = (item) => `${item.flightId}@${item.scheduleDateTime}`;
+  const fidCount = new Map();
+  for (const { fid } of items) if (fid) fidCount.set(fid, (fidCount.get(fid) ?? 0) + 1);
+  const seen = new Map();
+  return items.map((item) => {
+    let id = fallback(item);
+    if (item.fid) id = fidCount.get(item.fid) > 1 ? `${item.fid}:${id}` : item.fid;
+    const nth = (seen.get(id) ?? 0) + 1;
+    seen.set(id, nth);
+    return nth === 1 ? id : `${id}#${nth}`; // 모든 값이 같은 행이 되풀이된 경우
+  });
+}
+
+// 직전 목록과 새 목록의 게이트를 항공편 ID로 비교해, 변경으로 기록된 편의 ID 집합을 돌려준다.
+// 한 번 기록된 편은 출발해 목록에서 빠질 때까지 유지한다. 비어 있다가 처음 배정된 것은 변경이 아니다.
 export function trackGateChanges(previous, next, nowMs, changed = new Set()) {
-  const before = new Map(previous.map((item) => [item.fid, item.gatenumber]));
+  const previousIds = flightIds(previous);
+  const before = new Map(previous.map((item, i) => [previousIds[i], item.gatenumber]));
   const watchFrom = kstStamp(nowMs + GATE_WATCH_MS); // 예정 시각이 이보다 이르면 3시간 안에 들어온 편
+  const nextIds = flightIds(next);
   const result = new Set();
-  for (const { fid, gatenumber, scheduleDateTime } of next) {
-    if (!fid) continue;
-    const old = before.get(fid);
+  next.forEach(({ gatenumber, scheduleDateTime }, i) => {
+    const id = nextIds[i];
+    const old = before.get(id);
     const movedInWindow = old && gatenumber && old !== gatenumber && scheduleDateTime <= watchFrom;
-    if (changed.has(fid) || movedInWindow) result.add(fid);
-  }
+    if (changed.has(id) || movedInWindow) result.add(id);
+  });
   return result;
 }
 
@@ -69,7 +107,9 @@ export const airlineCodes = (items) => [
 
 const LOCAL_LANG_TAGS = { J: 'ja', C: 'zh' };
 
-export function buildBoard(items, terminal, nowMs, { ko = {}, local = {}, languages = {}, gateChanges = new Set() } = {}) {
+// T1·T2를 가리지 않고 표시 대상 전체를 예정 일시 순으로 돌려준다. 터미널은 화면에서 고른다.
+// 현재 시각을 쓰지 않으므로 같은 입력에는 언제나 같은 결과가 나온다.
+export function buildBoard(items, { ko = {}, local = {}, languages = {}, gateChanges = new Set() } = {}) {
   const codeshares = new Map();
   for (const item of items) {
     if (item.codeshare !== 'Slave') continue;
@@ -77,11 +117,15 @@ export function buildBoard(items, terminal, nowMs, { ko = {}, local = {}, langua
     if (!codeshares.has(key)) codeshares.set(key, spaced(item.flightId));
   }
 
-  const cutoff = kstStamp(nowMs - GRACE_MS);
+  const ids = flightIds(items);
   return items
-    .filter((item) => TERMINALS[terminal].includes(item.terminalid) && isDisplayed(item, cutoff))
-    .sort((a, b) => a.scheduleDateTime.localeCompare(b.scheduleDateTime))
-    .map((item) => ({
+    .map((item, i) => ({ item, id: ids[i], terminal: TERMINAL_OF[item.terminalid] }))
+    .filter(({ item, terminal }) => terminal && isDisplayed(item))
+    .sort((a, b) => a.item.scheduleDateTime.localeCompare(b.item.scheduleDateTime))
+    .map(({ item, id, terminal }) => ({
+      id,
+      terminal,
+      scheduled: item.scheduleDateTime,
       time: hhmm(item.scheduleDateTime),
       new:
         item.estimatedDateTime && item.estimatedDateTime !== item.scheduleDateTime
@@ -95,7 +139,7 @@ export function buildBoard(items, terminal, nowMs, { ko = {}, local = {}, langua
       toLocalLang: LOCAL_LANG_TAGS[languages[item.airportCode]] ?? '',
       counters: item.chkinrange ?? '',
       gate: item.gatenumber ?? '',
-      gateChanged: gateChanges.has(item.fid),
+      gateChanged: gateChanges.has(id),
       status: statusLabel(item.remark),
     }));
 }
