@@ -2,7 +2,7 @@
 
 인천공항 출발 전광판을 흉내 낸 화면이다. 공공데이터 API를 5분마다 수집해 저장해 두고, 브라우저에는 저장된 데이터만 내준다.
 
-- 운영 주소: https://icn-fids.onrender.com (`?t=T1`, `?t=T2`) — Render 무료 웹 서비스
+- 운영 주소: https://icn-fids.onrender.com — Render 무료 웹 서비스. 터미널은 화면 위쪽 바를 눌러 여는 설정에서 고르고 브라우저에 저장된다. 예전 주소(`?t=T1`)로 들어와도 그 터미널로 열린다.
 - Cloudflare Worker로도 올렸었지만 2026-11-10에 Worker와 KV 저장소를 지웠다. 수집 1회의 CPU 시간이 12~32ms로 무료 요금제 기준(10ms)을 넘었기 때문이다. Worker 코드(`worker.mjs`, `wrangler.jsonc`)는 참고용으로 남아 있다.
 - Worker를 다시 올리려면 KV 저장소를 새로 만들어 `wrangler.jsonc`의 ID를 바꾸고, `triggers.crons`를 `["*/5 * * * *"]`로 되돌리고, Secret `SERVICE_KEY`를 다시 등록해야 한다. 아래 Worker 관련 절의 주소와 ID는 지워진 것이다.
 

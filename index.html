@@ -201,7 +201,20 @@
   </div>
 </dialog>
 <script>
-  let terminal = new URLSearchParams(location.search).get('t') === 'T1' ? 'T1' : 'T2';
+  // 터미널은 언어 설정처럼 브라우저에 저장하고 주소에는 드러내지 않는다.
+  // 예전 주소(?t=T1)로 들어오면 그 터미널을 쓰고, 주소에서는 지운다.
+  const TERMINAL_STORAGE_KEY = 'fids.terminal';
+  const TERMINAL_NAMES = ['T1', 'T2'];
+  function savedTerminal() {
+    try {
+      const saved = localStorage.getItem(TERMINAL_STORAGE_KEY);
+      return TERMINAL_NAMES.includes(saved) ? saved : 'T2';
+    } catch {
+      return 'T2';
+    }
+  }
+  const requestedTerminal = new URLSearchParams(location.search).get('t');
+  let terminal = TERMINAL_NAMES.includes(requestedTerminal) ? requestedTerminal : savedTerminal();
 
   // 너비는 Gate를 뺀 일곱 칸의 합을 100으로 둔 비율이다.
   // Gate는 좌우 여백이 있을 때만 다른 칸 너비를 그대로 둔 채 열을 그만큼 넓혀 덧붙인다.
@@ -779,7 +792,14 @@
   function setTerminal(next) {
     terminal = next;
     renderBoard();
-    history.replaceState(null, '', `?t=${next}`);
+    try {
+      localStorage.setItem(TERMINAL_STORAGE_KEY, next);
+    } catch {}
+    const url = new URL(location.href);
+    if (url.searchParams.has('t')) {
+      url.searchParams.delete('t');
+      history.replaceState(null, '', url);
+    }
     for (const button of document.querySelectorAll('[data-terminal]')) {
       button.setAttribute('aria-pressed', String(button.dataset.terminal === next));
     }
