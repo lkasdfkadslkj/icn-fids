@@ -155,7 +155,11 @@ export const airlineCodes = (items) => [
   ...new Set(items.map((item) => item.flightId.slice(0, 2)).filter((c) => /^[A-Z0-9]{2}$/.test(c))),
 ];
 
+// airport-languages.json의 언어 묶음 → 화면의 lang 값. J·C는 API(lang=J/C) 코드라 태그로 바꾸고,
+// 나머지 묶음(zh-Hant, th, vi, ru 등)은 이름이 곧 태그다. J·C는 API에서 공항명을 받고,
+// 나머지는 API가 주지 않는 언어라 airports-local.json에 직접 적는다.
 const LOCAL_LANG_TAGS = { J: 'ja', C: 'zh' };
+const localLangTag = (group) => (group ? LOCAL_LANG_TAGS[group] ?? group : '');
 
 // T1·T2를 가리지 않고 표시 대상 전체를 예정 일시 순으로 돌려준다. 터미널은 화면에서 고른다.
 // 출발과 도착은 같은 모양의 행이다. 도착에서 to·toKo·toLocal은 출발지이고, exit(출구)가 더 붙는다.
@@ -190,7 +194,7 @@ export function buildBoard(
       to: item.airport ?? '',
       toKo: ko[item.airportCode] ?? item.airport ?? '',
       toLocal: local[item.airportCode] ?? '',
-      toLocalLang: LOCAL_LANG_TAGS[languages[item.airportCode]] ?? '',
+      toLocalLang: localLangTag(languages[item.airportCode]),
       counters: item.chkinrange ?? '',
       gate: item.gatenumber ?? '',
       gateChanged: gateChanges.has(id),

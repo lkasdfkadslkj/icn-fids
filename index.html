@@ -52,6 +52,11 @@
   /* 한글 글꼴에 일부 한자만 있어 글자마다 글꼴이 섞이지 않도록 언어별 글꼴을 지정한다. */
   .brand-cjk [lang="zh-Hans"], html[data-phase="local"] .squeeze[lang="zh"] { font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
   .brand-cjk [lang="ja"], html[data-phase="local"] .squeeze[lang="ja"] { font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif; }
+  html[data-phase="local"] .squeeze[lang="zh-Hant"] { font-family: "PingFang TC", "PingFang HK", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+  html[data-phase="local"] .squeeze[lang="th"] { font-family: "Thonburi", "Sukhumvit Set", "Noto Sans Thai", "Leelawadee UI", sans-serif; }
+  html[data-phase="local"] .squeeze[lang="lo"] { font-family: "Lao Sangam MN", "Lao MN", "Noto Sans Lao", "Leelawadee UI", sans-serif; }
+  html[data-phase="local"] .squeeze[lang="km"] { font-family: "Khmer Sangam MN", "Khmer MN", "Noto Sans Khmer", "Leelawadee UI", sans-serif; }
+  html[data-phase="local"] .squeeze[lang="my"] { font-family: "Myanmar Sangam MN", "Myanmar MN", "Noto Sans Myanmar", "Myanmar Text", sans-serif; }
   .brand-en { margin-bottom: -2px; font-size: 23px; font-weight: 400; transform: scaleY(.9); transform-origin: top left; }
   /* 좌우 여백은 JS가 전광판 첫 열과 마지막 열 위치로 정한다 */
   header.aligned .brand { margin-left: 0; }
@@ -136,7 +141,13 @@
   html[data-phase="local"] .status [data-en="Gate Closed"]:not([data-local]) { --squeeze: .85; }
   .flight-cell { text-overflow: clip; } /* 압축 전 폭으로 넘친다고 판단해 편명 전체가 …로 바뀌는 것을 막는다 */
   .squeeze.sliding { text-overflow: clip; }
+  /* 현황 칸에서 이어 도는 띠(글자 + 뒤따르는 같은 글자). 띠 전체를 transform으로 옮긴다. */
+  .loop-track { display: inline-block; white-space: nowrap; will-change: transform; }
+  .status .squeeze.sliding { text-align: left; } /* 가운데 정렬된 칸에서도 띠가 칸 왼쪽 끝에서 출발하게 한다 */
+  .loop-copy { padding-left: var(--loop-gap); }
   html[data-phase="local"] [data-local] { --squeeze: 1; }
+  /* 라틴·키릴 문자 현지어는 영문처럼 폭을 좁혀 쓴다. */
+  html[data-phase="local"] [data-local]:is([lang="vi"], [lang="id"], [lang="tr"], [lang="ru"], [lang="mn"], [lang="kk"]) { --squeeze: .9; }
   html[lang="ko"] [data-ko] { --squeeze: 1; } /* 한글은 전광판에서도 압축하지 않는다 */  .chip { display: block; height: calc(var(--row) * .9); line-height: calc(var(--row) * .9); background: var(--alert); color: #fff; text-align: center; }
   .tile { display: inline-flex; align-items: center; justify-content: center; width: calc(var(--row) * 1.53); height: calc(var(--row) * .87); margin-right: calc(var(--row) * .13); border-radius: 2px; overflow: hidden; vertical-align: middle; }
   .tile img { display: block; }
@@ -293,7 +304,9 @@
     'Go To Gate': '탑승준비', Boarding: '탑승중', 'Final Call': '마감예정', 'Gate Closed': '탑승마감', Delayed: '지연', Cancelled: '결항',
     Arrived: '도착', Landed: '착륙', Diverted: '회항',
   };
-  // 현지어 단계의 Status는 행선지(도착은 출발지) 언어를 따른다. 중국어는 상단 제목처럼 간체를 쓴다.
+  // 현지어 단계의 Status는 행선지(도착은 출발지) 언어를 따른다. 중국 본토는 상단 제목처럼 간체,
+  // 대만·홍콩·마카오는 번체(zh-Hant)다. 번체는 간체 문구를 그대로 옮겼고, 나머지 언어는 같은 뜻으로 옮겼다
+  // (원어민 검토 전). 라틴·키릴 문자 문구는 영문처럼 첫 글자만 대문자로 쓴다.
   const STATUS_LOCAL = {
     ja: {
       'Go To Gate': '搭乗準備', Boarding: '搭乗中', 'Final Call': '最終案内', 'Gate Closed': '搭乗終了', Delayed: '遅延', Cancelled: '欠航',
@@ -302,6 +315,50 @@
     zh: {
       'Go To Gate': '准备登机', Boarding: '正在登机', 'Final Call': '即将截止', 'Gate Closed': '登机结束', Delayed: '延误', Cancelled: '取消',
       Arrived: '到达', Landed: '已降落', Diverted: '备降',
+    },
+    'zh-Hant': {
+      'Go To Gate': '準備登機', Boarding: '正在登機', 'Final Call': '即將截止', 'Gate Closed': '登機結束', Delayed: '延誤', Cancelled: '取消',
+      Arrived: '到達', Landed: '已降落', Diverted: '備降',
+    },
+    th: {
+      'Go To Gate': 'เตรียมขึ้นเครื่อง', Boarding: 'กำลังขึ้นเครื่อง', 'Final Call': 'เรียกครั้งสุดท้าย', 'Gate Closed': 'ปิดขึ้นเครื่อง',
+      Delayed: 'ล่าช้า', Cancelled: 'ยกเลิก', Arrived: 'ถึงแล้ว', Landed: 'ลงจอดแล้ว', Diverted: 'เปลี่ยนเส้นทาง',
+    },
+    vi: {
+      'Go To Gate': 'Chuẩn bị lên tàu', Boarding: 'Đang lên tàu', 'Final Call': 'Gọi lần cuối', 'Gate Closed': 'Đóng cửa',
+      Delayed: 'Chậm', Cancelled: 'Hủy', Arrived: 'Đã đến', Landed: 'Đã hạ cánh', Diverted: 'Chuyển hướng',
+    },
+    id: {
+      'Go To Gate': 'Menuju Gerbang', Boarding: 'Naik Pesawat', 'Final Call': 'Panggilan Terakhir', 'Gate Closed': 'Gerbang Ditutup',
+      Delayed: 'Tertunda', Cancelled: 'Dibatalkan', Arrived: 'Tiba', Landed: 'Mendarat', Diverted: 'Dialihkan',
+    },
+    tr: {
+      'Go To Gate': 'Kapıya Gidin', Boarding: 'Biniş', 'Final Call': 'Son Çağrı', 'Gate Closed': 'Kapı Kapandı',
+      Delayed: 'Rötarlı', Cancelled: 'İptal', Arrived: 'Geldi', Landed: 'İndi', Diverted: 'Yönlendirildi',
+    },
+    ru: {
+      'Go To Gate': 'Пройдите к выходу', Boarding: 'Посадка', 'Final Call': 'Окончание посадки', 'Gate Closed': 'Посадка закончена',
+      Delayed: 'Задерживается', Cancelled: 'Отменён', Arrived: 'Прибыл', Landed: 'Приземлился', Diverted: 'На запасном',
+    },
+    mn: {
+      'Go To Gate': 'Гарц руу', Boarding: 'Суулт', 'Final Call': 'Сүүлчийн дуудлага', 'Gate Closed': 'Хаалга хаагдсан',
+      Delayed: 'Хойшилсон', Cancelled: 'Цуцлагдсан', Arrived: 'Ирсэн', Landed: 'Газардсан', Diverted: 'Чиглэл өөрчилсөн',
+    },
+    kk: {
+      'Go To Gate': 'Шығуға өтіңіз', Boarding: 'Отырғызу', 'Final Call': 'Соңғы шақыру', 'Gate Closed': 'Отырғызу аяқталды',
+      Delayed: 'Кешігуде', Cancelled: 'Тоқтатылды', Arrived: 'Келді', Landed: 'Қонды', Diverted: 'Басқа әуежайға',
+    },
+    lo: {
+      'Go To Gate': 'ໄປປະຕູ', Boarding: 'ກຳລັງຂຶ້ນເຮືອບິນ', 'Final Call': 'ເອີ້ນຄັ້ງສຸດທ້າຍ', 'Gate Closed': 'ປິດປະຕູ',
+      Delayed: 'ລ່າຊ້າ', Cancelled: 'ຍົກເລີກ', Arrived: 'ມາຮອດແລ້ວ', Landed: 'ລົງຈອດແລ້ວ', Diverted: 'ປ່ຽນເສັ້ນທາງ',
+    },
+    km: {
+      'Go To Gate': 'ទៅច្រកទ្វារ', Boarding: 'កំពុងឡើងយន្តហោះ', 'Final Call': 'ការហៅចុងក្រោយ', 'Gate Closed': 'បិទច្រកទ្វារ',
+      Delayed: 'ពន្យារពេល', Cancelled: 'លុបចោល', Arrived: 'បានមកដល់', Landed: 'បានចុះចត', Diverted: 'ប្តូរទិសដៅ',
+    },
+    my: {
+      'Go To Gate': 'ဂိတ်သို့သွားပါ', Boarding: 'လေယာဉ်ပေါ်တက်နေသည်', 'Final Call': 'နောက်ဆုံးခေါ်ဆိုမှု', 'Gate Closed': 'ဂိတ်ပိတ်ပြီ',
+      Delayed: 'နောက်ကျမည်', Cancelled: 'ပယ်ဖျက်သည်', Arrived: 'ဆိုက်ရောက်ပြီ', Landed: 'ဆင်းသက်ပြီ', Diverted: 'လမ်းကြောင်းပြောင်း',
     },
   };
   const ALERT_STATUSES = new Set(['Delayed', 'Cancelled', 'Diverted']);
@@ -313,6 +370,8 @@
   const LOAD_TIMEOUT_MS = 20_000; // 응답 없는 요청이 다음 갱신을 계속 막지 않게 한다
   const LANG_SECONDS = { ko: 12, en: 12, local: 12 };
   const SLIDE_EM_PER_SECOND = 3.5;
+  const LOOP_GAP_EM = 2; // 현황 칸에서 이어 도는 글자 사이의 간격
+  const LOOP_EM_PER_SECOND = 1.75; // 현황 칸은 짧은 글자가 계속 돌아 다른 칸보다 천천히 흘린다
   const LOGO_VERSION = 6; // 로고 파일을 교체하면 올려서 브라우저 캐시를 무효화한다
   const TILE_W = 44, TILE_H = 25, LOGO_FILL = 0.84;
   // 실제 FIDS는 16:9 모니터 한 대에 14행과 0.74행 높이의 하단 띠가 들어간다.
@@ -773,10 +832,14 @@
       marquees.get(element)?.cancel();
       marquees.delete(element);
       element.classList.remove('sliding');
+      // 이어 돌던 글자는 띠를 걷어내고 원래 글자 하나로 되돌린다.
+      const track = element.querySelector(':scope > .loop-track');
+      if (track) element.textContent = track.firstChild.data;
     }
   }
 
   // 칸을 넘치는 글자는 칸 오른쪽 밖에서 들어와 왼쪽 밖으로 빠져나가기를 반복한다.
+  // 현황 칸은 같은 글자를 간격을 두고 바로 뒤에 한 번 더 붙여, 빈 칸 없이 띠처럼 이어 돈다.
   // 영어→현지어 전환과 데이터 갱신에도 끊기지 않도록 시작 시각을 기준으로 진행 위치를 이어 간다.
   function slide(elements) {
     stopMarquee(elements); // 흐르는 동안에는 글자 폭을 잴 수 없다
@@ -789,10 +852,32 @@
       if (textWidth > boxWidth) overflowing.push({ element, textWidth, boxWidth, em: parseFloat(getComputedStyle(element).fontSize) });
     }
     for (const { element, textWidth, boxWidth, em } of overflowing) {
-      const animation = element.animate(
-        [{ textIndent: `${boxWidth}px` }, { textIndent: `${-textWidth}px` }],
-        { duration: ((boxWidth + textWidth) / (em * SLIDE_EM_PER_SECOND)) * 1000, iterations: Infinity },
-      );
+      let target = element, frames, distance, speed = SLIDE_EM_PER_SECOND;
+      if (element.closest('.status')) {
+        // 글자와 같은 글자 하나를 간격을 두고 이은 띠를 통째로 옮긴다. 뒤의 글자가 앞 글자 자리에 오는 순간
+        // 처음으로 돌아가므로 이음매가 보이지 않는다. text-indent 대신 transform으로 옮겨야 화면이 매번 다시 그려진다.
+        speed = LOOP_EM_PER_SECOND;
+        const gap = em * LOOP_GAP_EM;
+        const text = element.textContent;
+        const copy = document.createElement('span');
+        copy.className = 'loop-copy';
+        copy.setAttribute('aria-hidden', 'true');
+        copy.textContent = text;
+        target = document.createElement('span');
+        target.className = 'loop-track';
+        target.append(text, copy);
+        element.style.setProperty('--loop-gap', `${gap}px`);
+        element.replaceChildren(target);
+        distance = textWidth + gap;
+        frames = [{ transform: 'translateX(0)' }, { transform: `translateX(${-distance}px)` }];
+      } else {
+        distance = boxWidth + textWidth;
+        frames = [{ textIndent: `${boxWidth}px` }, { textIndent: `${-textWidth}px` }];
+      }
+      const animation = target.animate(frames, {
+        duration: (distance / (em * speed)) * 1000,
+        iterations: Infinity,
+      });
       animation.currentTime = elapsed;
       element.classList.add('sliding');
       marquees.set(element, animation);

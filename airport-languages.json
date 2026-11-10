@@ -6,8 +6,41 @@
   ],
   "C": [
     "CAN", "CGO", "CGQ", "CKG", "CSX", "DLC", "DYG", "FOC", "HAK", "HFE",
-    "HGH", "HKG", "HRB", "KHH", "KMG", "MFM", "NKG", "PEK", "PKX", "PVG",
-    "RMQ", "SHE", "SJW", "SYX", "SZX", "TAO", "TFU", "TNA", "TPE", "TSN",
-    "WEH", "WNZ", "WUH", "WUX", "XIY", "XMN", "YIH", "YNJ", "YNT", "YNZ"
+    "HGH", "HRB", "KMG", "NKG", "PEK", "PKX", "PVG", "SHE", "SJW", "SYX",
+    "SZX", "TAO", "TFU", "TNA", "TSN", "WEH", "WNZ", "WUH", "WUX", "XIY",
+    "XMN", "YIH", "YNJ", "YNT", "YNZ"
+  ],
+  "zh-Hant": [
+    "HKG", "KHH", "MFM", "RMQ", "TPE", "TSA"
+  ],
+  "th": [
+    "BKK", "CEI", "CNX", "DMK", "HKT", "KBV", "USM", "UTP"
+  ],
+  "vi": [
+    "CXR", "DAD", "DLI", "HAN", "HPH", "PQC", "SGN", "VCA", "VDO"
+  ],
+  "id": [
+    "BTH", "CGK", "DPS", "LOP", "MDC", "SUB"
+  ],
+  "tr": [
+    "AYT", "ESB", "IST", "SAW"
+  ],
+  "ru": [
+    "DME", "IKT", "KHV", "LED", "OVB", "SVO", "UUS", "VKO", "VVO", "YKS"
+  ],
+  "mn": [
+    "UBN", "ULN"
+  ],
+  "kk": [
+    "ALA", "CIT", "NQZ"
+  ],
+  "lo": [
+    "LPQ", "VTE"
+  ],
+  "km": [
+    "KTI", "PNH", "REP", "SAI"
+  ],
+  "my": [
+    "MDL", "RGN"
   ]
 }
