@@ -42,5 +42,53 @@
   ],
   "my": [
     "MDL", "RGN"
+  ],
+  "fil": [
+    "CEB", "CRK", "KLO", "MNL", "TAG"
+  ],
+  "ms": [
+    "BKI", "BWN", "KUL", "PEN"
+  ],
+  "de": [
+    "FRA", "MUC", "VIE", "ZRH"
+  ],
+  "fr": [
+    "CDG"
+  ],
+  "it": [
+    "FCO", "MXP"
+  ],
+  "es": [
+    "BCN", "MAD", "MTY"
+  ],
+  "pt": [
+    "LIS"
+  ],
+  "nl": [
+    "AMS"
+  ],
+  "da": [
+    "CPH"
+  ],
+  "fi": [
+    "HEL"
+  ],
+  "pl": [
+    "WAW"
+  ],
+  "cs": [
+    "PRG"
+  ],
+  "hu": [
+    "BUD"
+  ],
+  "uz": [
+    "SKD", "TAS"
+  ],
+  "hi": [
+    "BOM", "DEL"
+  ],
+  "ar": [
+    "AUH", "DOH", "DXB", "JED", "RUH"
   ]
 }

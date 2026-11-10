@@ -57,6 +57,9 @@
   html[data-phase="local"] .squeeze[lang="lo"] { font-family: "Lao Sangam MN", "Lao MN", "Noto Sans Lao", "Leelawadee UI", sans-serif; }
   html[data-phase="local"] .squeeze[lang="km"] { font-family: "Khmer Sangam MN", "Khmer MN", "Noto Sans Khmer", "Leelawadee UI", sans-serif; }
   html[data-phase="local"] .squeeze[lang="my"] { font-family: "Myanmar Sangam MN", "Myanmar MN", "Noto Sans Myanmar", "Myanmar Text", sans-serif; }
+  html[data-phase="local"] .squeeze[lang="hi"] { font-family: "Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Devanagari", "Nirmala UI", sans-serif; }
+  /* 아랍어는 현지어 단계에서만 오른쪽에서 왼쪽으로 쓴다. 한글·영문 단계의 같은 칸은 그대로 왼쪽에서 시작한다. */
+  html[data-phase="local"] .squeeze[lang="ar"] { direction: rtl; font-family: "Geeza Pro", "SF Arabic", "Noto Sans Arabic", "Segoe UI", sans-serif; }
   .brand-en { margin-bottom: -2px; font-size: 23px; font-weight: 400; transform: scaleY(.9); transform-origin: top left; }
   /* 좌우 여백은 JS가 전광판 첫 열과 마지막 열 위치로 정한다 */
   header.aligned .brand { margin-left: 0; }
@@ -143,11 +146,14 @@
   .squeeze.sliding { text-overflow: clip; }
   /* 현황 칸에서 이어 도는 띠(글자 + 뒤따르는 같은 글자). 띠 전체를 transform으로 옮긴다. */
   .loop-track { display: inline-block; white-space: nowrap; will-change: transform; }
-  .status .squeeze.sliding { text-align: left; } /* 가운데 정렬된 칸에서도 띠가 칸 왼쪽 끝에서 출발하게 한다 */
-  .loop-copy { padding-left: var(--loop-gap); }
+  .status .squeeze.sliding { text-align: start; } /* 가운데 정렬된 칸에서도 띠가 글자 시작 쪽 끝(아랍어는 오른쪽)에서 출발하게 한다 */
+  .loop-copy { padding-inline-start: var(--loop-gap); } /* 앞 글자와 뒤 글자 사이 간격. 아랍어처럼 오른쪽에서 쓰는 글자는 오른쪽에 붙는다 */
   html[data-phase="local"] [data-local] { --squeeze: 1; }
   /* 라틴·키릴 문자 현지어는 영문처럼 폭을 좁혀 쓴다. */
-  html[data-phase="local"] [data-local]:is([lang="vi"], [lang="id"], [lang="tr"], [lang="ru"], [lang="mn"], [lang="kk"]) { --squeeze: .9; }
+  html[data-phase="local"] [data-local]:is(
+    [lang="vi"], [lang="id"], [lang="tr"], [lang="ru"], [lang="mn"], [lang="kk"], [lang="fil"], [lang="ms"], [lang="de"], [lang="fr"],
+    [lang="it"], [lang="es"], [lang="pt"], [lang="nl"], [lang="da"], [lang="fi"], [lang="pl"], [lang="cs"], [lang="hu"], [lang="uz"]
+  ) { --squeeze: .9; }
   html[lang="ko"] [data-ko] { --squeeze: 1; } /* 한글은 전광판에서도 압축하지 않는다 */  .chip { display: block; height: calc(var(--row) * .9); line-height: calc(var(--row) * .9); background: var(--alert); color: #fff; text-align: center; }
   .tile { display: inline-flex; align-items: center; justify-content: center; width: calc(var(--row) * 1.53); height: calc(var(--row) * .87); margin-right: calc(var(--row) * .13); border-radius: 2px; overflow: hidden; vertical-align: middle; }
   .tile img { display: block; }
@@ -359,6 +365,70 @@
     my: {
       'Go To Gate': 'ဂိတ်သို့သွားပါ', Boarding: 'လေယာဉ်ပေါ်တက်နေသည်', 'Final Call': 'နောက်ဆုံးခေါ်ဆိုမှု', 'Gate Closed': 'ဂိတ်ပိတ်ပြီ',
       Delayed: 'နောက်ကျမည်', Cancelled: 'ပယ်ဖျက်သည်', Arrived: 'ဆိုက်ရောက်ပြီ', Landed: 'ဆင်းသက်ပြီ', Diverted: 'လမ်းကြောင်းပြောင်း',
+    },
+    fil: {
+      'Go To Gate': 'Pumunta sa Gate', Boarding: 'Sumasakay', 'Final Call': 'Huling Tawag', 'Gate Closed': 'Sarado ang Gate',
+      Delayed: 'Naantala', Cancelled: 'Kinansela', Arrived: 'Dumating na', Landed: 'Lumapag na', Diverted: 'Inilihis',
+    },
+    ms: {
+      'Go To Gate': 'Ke Pintu Berlepas', Boarding: 'Menaiki Pesawat', 'Final Call': 'Panggilan Terakhir', 'Gate Closed': 'Pintu Ditutup',
+      Delayed: 'Ditangguhkan', Cancelled: 'Dibatalkan', Arrived: 'Tiba', Landed: 'Mendarat', Diverted: 'Dilencongkan',
+    },
+    de: {
+      'Go To Gate': 'Zum Gate', Boarding: 'Einsteigen', 'Final Call': 'Letzter Aufruf', 'Gate Closed': 'Gate geschlossen',
+      Delayed: 'Verspätet', Cancelled: 'Annulliert', Arrived: 'Angekommen', Landed: 'Gelandet', Diverted: 'Umgeleitet',
+    },
+    fr: {
+      'Go To Gate': 'Allez à la porte', Boarding: 'Embarquement', 'Final Call': 'Dernier appel', 'Gate Closed': 'Porte fermée',
+      Delayed: 'Retardé', Cancelled: 'Annulé', Arrived: 'Arrivé', Landed: 'Atterri', Diverted: 'Dérouté',
+    },
+    it: {
+      'Go To Gate': 'Al gate', Boarding: 'Imbarco', 'Final Call': 'Ultima chiamata', 'Gate Closed': 'Gate chiuso',
+      Delayed: 'In ritardo', Cancelled: 'Cancellato', Arrived: 'Arrivato', Landed: 'Atterrato', Diverted: 'Dirottato',
+    },
+    es: {
+      'Go To Gate': 'Diríjase a la puerta', Boarding: 'Embarcando', 'Final Call': 'Última llamada', 'Gate Closed': 'Puerta cerrada',
+      Delayed: 'Retrasado', Cancelled: 'Cancelado', Arrived: 'Llegó', Landed: 'Aterrizó', Diverted: 'Desviado',
+    },
+    pt: {
+      'Go To Gate': 'Dirija-se à porta', Boarding: 'Embarque', 'Final Call': 'Última chamada', 'Gate Closed': 'Porta fechada',
+      Delayed: 'Atrasado', Cancelled: 'Cancelado', Arrived: 'Chegou', Landed: 'Aterrou', Diverted: 'Desviado',
+    },
+    nl: {
+      'Go To Gate': 'Naar de gate', Boarding: 'Instappen', 'Final Call': 'Laatste oproep', 'Gate Closed': 'Gate gesloten',
+      Delayed: 'Vertraagd', Cancelled: 'Geannuleerd', Arrived: 'Aangekomen', Landed: 'Geland', Diverted: 'Uitgeweken',
+    },
+    da: {
+      'Go To Gate': 'Gå til gate', Boarding: 'Boarding', 'Final Call': 'Sidste kald', 'Gate Closed': 'Gate lukket',
+      Delayed: 'Forsinket', Cancelled: 'Aflyst', Arrived: 'Ankommet', Landed: 'Landet', Diverted: 'Omdirigeret',
+    },
+    fi: {
+      'Go To Gate': 'Siirry portille', Boarding: 'Koneeseen nousu', 'Final Call': 'Viimeinen kutsu', 'Gate Closed': 'Portti suljettu',
+      Delayed: 'Myöhässä', Cancelled: 'Peruttu', Arrived: 'Saapunut', Landed: 'Laskeutunut', Diverted: 'Ohjattu muualle',
+    },
+    pl: {
+      'Go To Gate': 'Przejdź do wyjścia', Boarding: 'Wejście na pokład', 'Final Call': 'Ostatnie wezwanie', 'Gate Closed': 'Wyjście zamknięte',
+      Delayed: 'Opóźniony', Cancelled: 'Odwołany', Arrived: 'Przyleciał', Landed: 'Wylądował', Diverted: 'Przekierowany',
+    },
+    cs: {
+      'Go To Gate': 'Jděte k východu', Boarding: 'Nástup', 'Final Call': 'Poslední výzva', 'Gate Closed': 'Východ uzavřen',
+      Delayed: 'Zpožděn', Cancelled: 'Zrušen', Arrived: 'Přiletěl', Landed: 'Přistál', Diverted: 'Odkloněn',
+    },
+    hu: {
+      'Go To Gate': 'Menjen a kapuhoz', Boarding: 'Beszállás', 'Final Call': 'Utolsó hívás', 'Gate Closed': 'Kapu zárva',
+      Delayed: 'Késik', Cancelled: 'Törölve', Arrived: 'Megérkezett', Landed: 'Leszállt', Diverted: 'Kitérő',
+    },
+    uz: {
+      'Go To Gate': 'Chiqishga oʻting', Boarding: 'Samolyotga chiqish', 'Final Call': 'Oxirgi chaqiruv', 'Gate Closed': 'Chiqish yopildi',
+      Delayed: 'Kechikmoqda', Cancelled: 'Bekor qilindi', Arrived: 'Yetib keldi', Landed: 'Qoʻndi', Diverted: 'Yoʻnalishi oʻzgardi',
+    },
+    hi: {
+      'Go To Gate': 'गेट पर जाएँ', Boarding: 'बोर्डिंग', 'Final Call': 'अंतिम कॉल', 'Gate Closed': 'गेट बंद',
+      Delayed: 'विलंबित', Cancelled: 'रद्द', Arrived: 'पहुँच गया', Landed: 'उतर गया', Diverted: 'मार्ग परिवर्तित',
+    },
+    ar: {
+      'Go To Gate': 'توجه إلى البوابة', Boarding: 'صعود الطائرة', 'Final Call': 'النداء الأخير', 'Gate Closed': 'البوابة مغلقة',
+      Delayed: 'متأخرة', Cancelled: 'ملغاة', Arrived: 'وصلت', Landed: 'هبطت', Diverted: 'تم تحويلها',
     },
   };
   const ALERT_STATUSES = new Set(['Delayed', 'Cancelled', 'Diverted']);
@@ -869,7 +939,9 @@
         element.style.setProperty('--loop-gap', `${gap}px`);
         element.replaceChildren(target);
         distance = textWidth + gap;
-        frames = [{ transform: 'translateX(0)' }, { transform: `translateX(${-distance}px)` }];
+        // 오른쪽에서 쓰는 글자(아랍어)는 띠가 반대로, 왼쪽에서 오른쪽으로 흐른다.
+        const sign = getComputedStyle(element).direction === 'rtl' ? 1 : -1;
+        frames = [{ transform: 'translateX(0)' }, { transform: `translateX(${sign * distance}px)` }];
       } else {
         distance = boxWidth + textWidth;
         frames = [{ textIndent: `${boxWidth}px` }, { textIndent: `${-textWidth}px` }];
