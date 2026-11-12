@@ -5,8 +5,10 @@ import { allItems, buildBoard, flightIds, isDisplayed, mergeDays, pollDays, trac
 // 서비스 주소. 출발·도착은 이 뒤에 붙는 오퍼레이션 이름만 다르다. FIDS_ENDPOINT로 바꿀 때도 이 부분까지만 준다.
 export const DEFAULT_ENDPOINT = 'https://apis.data.go.kr/B551177/StatusOfPassengerFlightsDeOdp';
 const OPERATIONS = { departures: 'getPassengerDeparturesDeOdp', arrivals: 'getPassengerArrivalsDeOdp' };
-export const POLL_MS = 5 * 60 * 1000;
-export const STALE_AFTER_MS = 2 * POLL_MS;
+// 공공데이터 API는 1분마다 갱신된다(활용 문서). 더 자주 불러도 같은 응답이라 1분마다 수집한다.
+export const POLL_MS = 60 * 1000;
+// 마지막 정상 수집이 이만큼 지나면 화면에 갱신 지연을 띄운다. 한두 번 실패로는 띄우지 않도록 수집 주기와 따로 둔다.
+export const STALE_AFTER_MS = 5 * 60 * 1000;
 const SCHEMA_VERSION = 1;
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_PAGES = 5; // 하루치는 한 페이지(3000행)에 들어온다. 건수가 잘못 와도 요청이 끝없이 이어지지 않게 한다

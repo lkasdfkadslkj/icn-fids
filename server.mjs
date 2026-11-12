@@ -6,20 +6,22 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { POLL_MS as DEFAULT_POLL_MS, boardHeaders, collect, emptyState, etagMatches, fetchDay, renderBoard, restoreState } from './collector.mjs';
+import { POLL_MS as DEFAULT_POLL_MS, STALE_AFTER_MS as DEFAULT_STALE_AFTER_MS, boardHeaders, collect, emptyState, etagMatches, fetchDay, renderBoard, restoreState } from './collector.mjs';
 import { airlineCodes, allItems } from './fids.mjs';
 
 // 로컬에서 띄우는 Node 서버. 수집 로직은 collector.mjs에 있고, 여기서는 타이머·파일 저장·HTTP·공항명과 로고 수집을 맡는다.
 // FIDS_로 시작하는 환경 변수는 실제 API를 호출하지 않고 가상 응답으로 검증할 때만 쓴다.
 const PORT = Number(process.env.PORT ?? 4173);
 const POLL_MS = Number(process.env.FIDS_POLL_MS ?? DEFAULT_POLL_MS);
-const STALE_AFTER_MS = 2 * POLL_MS;
+// 수집 주기를 늘려 시험할 때(FIDS_POLL_MS)도 두 번은 기다린 뒤에 지연을 띄운다.
+const STALE_AFTER_MS = Math.max(DEFAULT_STALE_AFTER_MS, 2 * POLL_MS);
 const ENDPOINT = process.env.FIDS_ENDPOINT; // 지정하지 않으면 collector.mjs의 실제 주소를 쓴다
 // Render에서는 밖에서 들어오는 요청을 받아야 한다. 내 컴퓨터에서는 지금처럼 로컬에서만 연다.
 const HOST = process.env.HOST ?? (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 // Render 무료 인스턴스는 15분간 들어오는 요청이 없으면 꺼지고, 꺼지면 저장해 둔 목록과 게이트 변경 이력도 사라진다.
 // 그래서 자기 공개 주소로 5분마다 빈 요청을 보내 켜진 상태를 유지한다. Render가 아닌 곳에서는 보내지 않는다.
 const KEEP_ALIVE_URL = process.env.RENDER_EXTERNAL_URL;
+const KEEP_ALIVE_MS = 5 * 60 * 1000;
 
 const serviceKey =
   process.env.SERVICE_KEY ?? readFileSync(join(homedir(), '.config/icn-fids/key'), 'utf8').trim();
@@ -141,7 +143,22 @@ async function updateAirportNames(dates) {
 }
 
 // 조회할 날짜를 하나라도 다 받지 못하면 아무것도 바꾸지 않고, 직전 데이터를 유지한 채 화면에 지연 표시만 한다.
+// 수집 간격이 1분이라, 응답이 늦어 앞 수집이 끝나지 않았으면 이번 차례는 건너뛴다. 두 수집이 겹치면 늦게 끝난 옛 결과가 새 결과를 덮는다.
+let polling = false;
 async function poll() {
+  if (polling) {
+    console.error('앞 수집이 끝나지 않아 이번 수집을 건너뜀');
+    return;
+  }
+  polling = true;
+  try {
+    await pollOnce();
+  } finally {
+    polling = false;
+  }
+}
+
+async function pollOnce() {
   let dates;
   try {
     const result = await collect(state, { endpoint: ENDPOINT, serviceKey });
@@ -205,5 +222,5 @@ setInterval(poll, POLL_MS);
 if (KEEP_ALIVE_URL) {
   setInterval(() => {
     fetch(`${KEEP_ALIVE_URL}/healthz`, { signal: AbortSignal.timeout(30_000) }).catch((err) => console.error(`켜두기 요청 실패: ${err.message}`));
-  }, POLL_MS);
+  }, KEEP_ALIVE_MS);
 }
