@@ -6,6 +6,7 @@
     "node": ">=22 <25"
   },
   "scripts": {
+    "test": "node --test test/*.test.mjs",
     "start": "node server.mjs",
     "build": "node scripts/build-assets.mjs",
     "dev:worker": "wrangler dev --test-scheduled",

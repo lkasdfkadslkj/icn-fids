@@ -1,4 +1,4 @@
-// 5분마다 API를 호출해 메모리에 저장하고, 화면에는 저장된 데이터만 내준다.
+// 정기적으로 API를 호출해 메모리에 저장하고, 화면에는 저장된 데이터만 내준다.
 // 공공데이터 API는 이 정기 수집만 호출한다. 브라우저 요청은 저장된 데이터를 읽기만 한다.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { POLL_MS as DEFAULT_POLL_MS, STALE_AFTER_MS as DEFAULT_STALE_AFTER_MS, boardHeaders, collect, emptyState, etagMatches, fetchDay, renderBoard, restoreState } from './collector.mjs';
+import { POLL_MS as DEFAULT_POLL_MS, STALE_AFTER_MS as DEFAULT_STALE_AFTER_MS, boardHeaders, boardMetadata, collect, emptyState, etagMatches, fetchDay, renderBoard, restoreState } from './collector.mjs';
 import { airlineCodes, allItems } from './fids.mjs';
 
 // 로컬에서 띄우는 Node 서버. 수집 로직은 collector.mjs에 있고, 여기서는 타이머·파일 저장·HTTP·공항명과 로고 수집을 맡는다.
@@ -52,7 +52,6 @@ const SNAPSHOT_DIR = process.env.FIDS_DATA_DIR ?? join(homedir(), '.config/icn-f
 const SNAPSHOT_PATH = join(SNAPSHOT_DIR, 'last-flights.json');
 
 let state = emptyState();
-let pollFailed = false;
 let board = { body: '{"flights":[]}', etag: '""' }; // 항공편 응답 본문과 ETag. 상태나 공항명이 바뀔 때마다 다시 만든다
 const failedLogos = new Set();
 
@@ -142,7 +141,7 @@ async function updateAirportNames(dates) {
   }
 }
 
-// 조회할 날짜를 하나라도 다 받지 못하면 아무것도 바꾸지 않고, 직전 데이터를 유지한 채 화면에 지연 표시만 한다.
+// 출발·도착 중 실패한 방향은 직전 목록과 시각을 유지하고, 성공한 방향은 갱신한다.
 // 수집 간격이 30초라, 응답이 늦어 앞 수집이 끝나지 않았으면 이번 차례는 건너뛴다. 두 수집이 겹치면 늦게 끝난 옛 결과가 새 결과를 덮는다.
 let polling = false;
 async function poll() {
@@ -165,27 +164,35 @@ async function pollOnce() {
     const next = await renderBoard(result.state, airportNames);
     ({ dates, state } = result);
     board = next;
-    pollFailed = false;
     saveSnapshot();
+    for (const [direction, error] of Object.entries(result.errors)) {
+      console.error(`${direction === 'departures' ? '출발' : '도착'} 갱신 실패: ${error?.message ?? error}`);
+    }
     const items = allItems(state.days);
     const irregular = items.length - new Set(items.filter((item) => item.fid).map((item) => item.fid)).size;
     if (irregular) console.error(`fid가 없거나 겹치는 항공편 ${irregular}건`);
     const arrivalCount = allItems(state.arrivals.days).length;
     console.log(
-      `${new Date(state.updatedAt).toISOString()} 출발 ${dates.join('·')}, 도착 ${result.arrivalDates.join('·')} 조회, ` +
+      `${new Date().toISOString()} 출발 ${dates.join('·') || '실패'}, 도착 ${result.arrivalDates.join('·') || '실패'} 조회, ` +
         `출발 ${items.length}건·도착 ${arrivalCount}건 보관`,
     );
   } catch (err) {
-    pollFailed = true;
+    state = { ...state, pollFailed: true, arrivals: { ...state.arrivals, pollFailed: true } };
     console.error(`갱신 실패: ${err.message}`);
     return;
   }
-  await updateAirportNames(dates);
+  if (dates.length) await updateAirportNames(dates);
   await collectLogos(airlineCodes([...allItems(state.days), ...allItems(state.arrivals.days)]));
 }
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end('Bad Request');
+    return;
+  }
   const logo = url.pathname.match(/^\/logos\/([A-Z0-9]{2})\.png$/);
   if (url.pathname === '/healthz') {
     res.writeHead(204).end();
@@ -202,7 +209,7 @@ const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=86400' });
     res.end(readFileSync(join(LOGO_DIR, `${logo[1]}.png`)));
   } else if (url.pathname === '/api/flights') {
-    const headers = boardHeaders({ etag: board.etag, updatedAt: state.updatedAt, pollFailed }, Date.now(), STALE_AFTER_MS);
+    const headers = boardHeaders(boardMetadata(state, board.etag), Date.now(), STALE_AFTER_MS);
     if (etagMatches(req.headers['if-none-match'], board.etag)) {
       res.writeHead(304, headers).end();
       return;

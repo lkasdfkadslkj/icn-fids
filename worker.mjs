@@ -3,7 +3,7 @@
 import airportLanguageGroups from './airport-languages.json';
 import airportsKo from './airports-ko.json';
 import airportsLocal from './airports-local.json';
-import { boardHeaders, collect, emptyState, etagMatches, renderBoard } from './collector.mjs';
+import { boardHeaders, boardMetadata, collect, emptyState, etagMatches, renderBoard, restoreState } from './collector.mjs';
 
 // 수집 상태와 공개 응답을 따로 둔다. 요청 처리에서는 공개 응답 하나만 읽고, 큰 수집 상태는 건드리지 않는다.
 const STATE_KEY = 'collector:v1';
@@ -26,7 +26,7 @@ async function runCollector(env, scheduledTime) {
   try {
     if (!env.SERVICE_KEY) throw new Error('SERVICE_KEY가 등록되지 않음');
     const saved = await kv.get(STATE_KEY, 'json');
-    const state = saved?.schemaVersion === 1 ? saved : emptyState();
+    const state = saved?.schemaVersion === 1 ? restoreState(saved) : emptyState();
     // KV는 정확히 한 번 실행을 보장하지 않는다. 같은 일정이 다시 오거나 옛 실행이 늦게 온 경우만 가려낸다.
     if (state.runAt >= scheduledTime) {
       console.log(`이미 반영된 일정이라 건너뜀: ${new Date(scheduledTime).toISOString()}`);
@@ -42,8 +42,9 @@ async function runCollector(env, scheduledTime) {
     // 수집 상태를 먼저 쓴다. 공개 응답 쓰기가 실패하면 공개 응답은 직전 세대 그대로 남고, 다음 수집이 다시 만든다.
     await kv.put(STATE_KEY, stateText);
     await kv.put(BOARD_KEY, board.body, {
-      metadata: { etag: board.etag, updatedAt: result.state.updatedAt, pollFailed: false, runAt: result.state.runAt },
+      metadata: { ...boardMetadata(result.state, board.etag), runAt: result.state.runAt },
     });
+    for (const [direction, error] of Object.entries(result.errors)) console.error(`${direction} 갱신 실패: ${safeMessage(error)}`);
     const rows = Object.values(result.state.days).reduce((sum, day) => sum + day.length, 0);
     console.log(`${result.dates.join('·')} 조회, ${rows}행 보관, 상태 ${stateText.length}자, 본문 ${board.body.length}자, ${board.etag}`);
   } catch (err) {
@@ -57,8 +58,12 @@ async function runCollector(env, scheduledTime) {
 async function markFailed(kv) {
   try {
     const { value, metadata } = await kv.getWithMetadata(BOARD_KEY, 'text');
-    if (value === null || !metadata || metadata.pollFailed) return;
-    await kv.put(BOARD_KEY, value, { metadata: { ...metadata, pollFailed: true, failedAt: Date.now() } });
+    if (value === null || !metadata) return;
+    await kv.put(BOARD_KEY, value, { metadata: {
+      ...metadata, pollFailed: true, failedAt: Date.now(),
+      departures: { updatedAt: metadata.departures?.updatedAt ?? metadata.updatedAt, pollFailed: true },
+      arrivals: { updatedAt: metadata.arrivals?.updatedAt ?? metadata.updatedAt, pollFailed: true },
+    } });
   } catch (err) {
     console.error(`실패 상태 저장 실패: ${safeMessage(err)}`);
   }

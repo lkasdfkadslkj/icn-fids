@@ -457,6 +457,13 @@
   let etag = null;
   let updatedAt = null; // 서버가 공공데이터를 마지막으로 정상 수집한 시각
   let stale = false; // 서버의 수집이 실패했거나 늦어진 상태. 브라우저와 서버 사이의 연결 실패와는 따로 본다
+  const collectionStatus = {
+    departures: { updatedAt: null, stale: false },
+    arrivals: { updatedAt: null, stale: false },
+  };
+  function selectCollectionStatus() {
+    ({ updatedAt, stale } = collectionStatus[direction]);
+  }
   let connectionLost = false;
   let loading = false;
   let showExtra = false; // 덧붙는 칸(Gate, 도착은 출구 앞 여백)을 끼울지. 배치를 잡을 때마다 여백을 보고 정한다
@@ -510,7 +517,11 @@
 
   const tiles = new Map();
   let tileConfig = {};
-  const tilesReady = fetch('/tiles.json').then((r) => r.json()).then((c) => { tileConfig = c; }).catch(() => {});
+  // 로고 설정은 항공편 수신과 독립적이다. 응답이 늦거나 잘못되면 기본 타일 모양을 사용한다.
+  const tilesReady = fetch('/tiles.json', { signal: AbortSignal.timeout(3000) })
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((c) => { if (c && typeof c === 'object' && !Array.isArray(c)) tileConfig = c; })
+    .catch(() => {});
 
   // 원본의 배경과 여백을 걷어내고 그림만 잘라 항공사마다 같은 크기로 타일에 앉힌다.
   function buildTile(code, img) {
@@ -579,7 +590,8 @@
       apply(tiles.get(code));
     } else {
       const source = new Image();
-      source.onload = () => {
+      source.onload = async () => {
+        await tilesReady;
         if (!tiles.has(code)) tiles.set(code, buildTile(code, source));
         apply(tiles.get(code));
       };
@@ -1031,7 +1043,6 @@
     if (loading) return; // 요청이 겹치면 늦게 도착한 옛 응답이 최신 목록을 덮어쓸 수 있다
     loading = true;
     try {
-      await tilesReady;
       const res = await fetch('/api/flights', {
         cache: 'no-store',
         headers: etag ? { 'If-None-Match': etag } : {},
@@ -1048,8 +1059,15 @@
         arrivalFlights = Array.isArray(body.arrivals) ? body.arrivals.sort(byScheduled) : [];
         etag = res.headers.get('etag');
       }
-      updatedAt = Number(res.headers.get('x-fids-updated-at')) || null;
-      stale = res.headers.get('x-fids-stale') === '1';
+      for (const name of ['departures', 'arrivals']) {
+        // 배포 전 구형 서버와도 동작하도록 방향별 헤더가 없을 때만 공통 헤더를 쓴다.
+        const prefix = res.headers.has(`x-fids-${name}-updated-at`) ? `x-fids-${name}` : 'x-fids';
+        collectionStatus[name] = {
+          updatedAt: Number(res.headers.get(`${prefix}-updated-at`)) || null,
+          stale: res.headers.get(`${prefix}-stale`) === '1',
+        };
+      }
+      selectCollectionStatus();
       connectionLost = false;
       if (res.status === 200) renderBoard();
       else refreshStatus();
@@ -1086,6 +1104,7 @@
       rowsById.clear();
     }
     direction = next;
+    selectCollectionStatus();
     document.documentElement.dataset.direction = next;
     const names = DIRECTIONS[next];
     document.getElementById('brand-icon').src = names.icon;

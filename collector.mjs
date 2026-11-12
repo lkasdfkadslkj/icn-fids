@@ -104,13 +104,14 @@ export function compactRows(rows, nowMs) {
 
 // 도착편 보관분. 출발과 같은 방식으로 날짜별 행, 응답 지문, 전날 조회 시각을 따로 두고, 출구 변경 이력을 함께 둔다.
 // exitChanges는 항공편 ID → 바뀌기 직전 출구다.
-const emptyArrivals = () => ({ lastPreviousDayPoll: 0, days: {}, digests: {}, exitChanges: {} });
+const emptyArrivals = () => ({ updatedAt: null, pollFailed: false, lastPreviousDayPoll: 0, days: {}, digests: {}, exitChanges: {} });
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export const emptyState = () => ({
   schemaVersion: SCHEMA_VERSION,
   runAt: 0, // 마지막으로 반영된 수집의 시작 시각. 늦게 도착한 옛 실행을 가려내고 복구할 때 세대를 확인하는 데 쓴다
-  updatedAt: null, // 마지막 정상 수집 시각
+  updatedAt: null, // 출발편의 마지막 정상 수집 시각. 도착편은 arrivals.updatedAt에 따로 둔다.
+  pollFailed: false,
   lastPreviousDayPoll: 0,
   days: {}, // 조회 날짜(YYYYMMDD) → 그 날짜의 마지막 정상 응답에서 남긴 출발편 행
   digests: {}, // 조회 날짜 → 그 응답의 지문
@@ -121,9 +122,11 @@ export const emptyState = () => ({
 const validDays = (days) => days && Object.values(days).every((rows) => Array.isArray(rows) && rows.every(isRow));
 
 // 도착편을 수집하기 전에 저장된 파일에는 arrivals가 없다. 없거나 형식이 맞지 않으면 처음부터 모은다.
-function restoreArrivals(saved) {
+function restoreArrivals(saved, legacyUpdatedAt) {
   if (!validDays(saved?.days)) return emptyArrivals();
   return {
+    updatedAt: saved.updatedAt === undefined ? legacyUpdatedAt : saved.updatedAt,
+    pollFailed: Boolean(saved.pollFailed),
     lastPreviousDayPoll: saved.lastPreviousDayPoll ?? 0,
     days: { ...saved.days },
     digests: { ...saved.digests },
@@ -133,7 +136,7 @@ function restoreArrivals(saved) {
 
 // 저장해 둔 상태를 읽는다. 날짜별로 나누기 전(items)이나 fid만으로 게이트 이력을 적던 때의 파일도 받아들인다.
 export function restoreState(saved) {
-  if (!Number.isFinite(saved?.updatedAt)) throw new Error('형식 오류');
+  if (saved?.updatedAt !== null && !Number.isFinite(saved?.updatedAt)) throw new Error('형식 오류');
   const days = Array.isArray(saved.items)
     ? Object.groupBy(saved.items, (item) => String(item?.scheduleDateTime).slice(0, 8))
     : saved.days;
@@ -141,10 +144,11 @@ export function restoreState(saved) {
   const state = { ...emptyState(), updatedAt: saved.updatedAt, days: { ...days } };
   if (saved.schemaVersion === SCHEMA_VERSION) {
     state.runAt = saved.runAt ?? 0;
+    state.pollFailed = Boolean(saved.pollFailed);
     state.lastPreviousDayPoll = saved.lastPreviousDayPoll ?? 0;
     state.digests = { ...saved.digests };
     state.gateChanges = saved.gateChanges ?? [];
-    state.arrivals = restoreArrivals(saved.arrivals);
+    state.arrivals = restoreArrivals(saved.arrivals, saved.updatedAt);
     return state;
   }
   // 이전 형식: fid만으로 적힌 게이트 이력을 지금의 ID로 옮기고, 행은 필요한 것만 남긴다.
@@ -180,38 +184,44 @@ async function collectPart(part, operation, now, options) {
   };
 }
 
-// 한 번의 수집. 출발·도착 중 조회할 날짜를 하나라도 다 받지 못하면 예외를 던지고 상태는 바뀌지 않는다.
+// 방향별로 성공한 결과만 반영한다. 각 방향 안에서는 날짜별 응답이 모두 완전해야 반영한다.
+// 실패한 방향의 목록·이력·마지막 정상 시각은 보존하고, 다른 방향은 계속 갱신한다.
 export async function collect(state, { now = Date.now(), ...options } = {}) {
   const previousArrivals = state.arrivals ?? emptyArrivals();
-  const [departures, arrivals] = await Promise.all([
+  const [departureResult, arrivalResult] = await Promise.allSettled([
     collectPart(state, 'departures', now, options),
     collectPart(previousArrivals, 'arrivals', now, options),
   ]);
-  const gateChanges = trackGateChanges(allItems(state.days), allItems(departures.days), now, new Set(state.gateChanges));
-  const exitChanges = trackExitChanges(
-    allItems(previousArrivals.days),
-    allItems(arrivals.days),
-    new Map(Object.entries(previousArrivals.exitChanges ?? {})),
-  );
-  return {
-    dates: departures.dates,
-    arrivalDates: arrivals.dates,
-    state: {
-      schemaVersion: SCHEMA_VERSION,
-      runAt: now,
-      updatedAt: Date.now(),
-      lastPreviousDayPoll: departures.lastPreviousDayPoll,
-      days: departures.days,
-      digests: departures.digests,
-      gateChanges: [...gateChanges],
-      arrivals: {
-        lastPreviousDayPoll: arrivals.lastPreviousDayPoll,
-        days: arrivals.days,
-        digests: arrivals.digests,
-        exitChanges: Object.fromEntries(exitChanges),
-      },
-    },
-  };
+  const next = { ...state, schemaVersion: SCHEMA_VERSION, runAt: now, arrivals: { ...previousArrivals } };
+  const errors = {};
+  let dates = [], arrivalDates = [];
+  if (departureResult.status === 'fulfilled') {
+    const departures = departureResult.value;
+    dates = departures.dates;
+    Object.assign(next, {
+      updatedAt: Date.now(), pollFailed: false,
+      lastPreviousDayPoll: departures.lastPreviousDayPoll, days: departures.days, digests: departures.digests,
+      gateChanges: [...trackGateChanges(allItems(state.days), allItems(departures.days), now, new Set(state.gateChanges))],
+    });
+  } else {
+    next.pollFailed = true;
+    errors.departures = departureResult.reason;
+  }
+  if (arrivalResult.status === 'fulfilled') {
+    const arrivals = arrivalResult.value;
+    arrivalDates = arrivals.dates;
+    next.arrivals = {
+      updatedAt: Date.now(), pollFailed: false,
+      lastPreviousDayPoll: arrivals.lastPreviousDayPoll, days: arrivals.days, digests: arrivals.digests,
+      exitChanges: Object.fromEntries(trackExitChanges(
+        allItems(previousArrivals.days), allItems(arrivals.days), new Map(Object.entries(previousArrivals.exitChanges ?? {})),
+      )),
+    };
+  } else {
+    next.arrivals.pollFailed = true;
+    errors.arrivals = arrivalResult.reason;
+  }
+  return { dates, arrivalDates, state: next, errors };
 }
 
 // 공개 응답 본문과 ETag. ETag는 본문으로만 만들므로 수집 시각이 바뀌어도 내용이 같으면 같은 값이다.
@@ -221,7 +231,7 @@ export async function renderBoard(state, names = {}, now = Date.now()) {
   const arrivals = buildBoard(allItems(state.arrivals?.days ?? {}), {
     ...names,
     arrivals: true,
-    now,
+    now: state.arrivals?.pollFailed ? state.arrivals.updatedAt ?? now : now,
     exitChanges: new Map(Object.entries(state.arrivals?.exitChanges ?? {})),
   });
   const body = JSON.stringify({ flights, arrivals });
@@ -234,13 +244,28 @@ export async function renderBoard(state, names = {}, now = Date.now()) {
 export const etagMatches = (header, etag) =>
   (header ?? '').split(',').some((tag) => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === etag);
 
-// 수집 상태는 본문이 없는 304에서도 읽을 수 있게 헤더로 보낸다. 노후 여부는 요청을 받은 시각으로 판단한다.
-export function boardHeaders({ etag, updatedAt, pollFailed }, now = Date.now(), staleAfterMs = STALE_AFTER_MS) {
-  const stale = pollFailed || (updatedAt !== null && now - updatedAt > staleAfterMs);
+// Node 응답과 Worker KV 메타데이터가 같은 방향별 상태를 사용한다.
+export function boardMetadata(state, etag) {
+  const departures = { updatedAt: state.updatedAt, pollFailed: Boolean(state.pollFailed) };
+  const arrivals = { updatedAt: state.arrivals?.updatedAt ?? null, pollFailed: Boolean(state.arrivals?.pollFailed) };
   return {
-    etag,
+    etag, departures, arrivals,
+    updatedAt: departures.updatedAt === null || arrivals.updatedAt === null ? null : Math.min(departures.updatedAt, arrivals.updatedAt),
+    pollFailed: departures.pollFailed || arrivals.pollFailed,
+  };
+}
+
+// 기존 공통 헤더는 유지하고, 200/304 모두 방향별 시각·실패 상태를 함께 보낸다.
+export function boardHeaders(metadata, now = Date.now(), staleAfterMs = STALE_AFTER_MS) {
+  const statusHeaders = ({ updatedAt, pollFailed }, prefix) => ({
+    [`${prefix}-updated-at`]: updatedAt == null ? '' : String(updatedAt),
+    [`${prefix}-stale`]: pollFailed || updatedAt == null || now - updatedAt > staleAfterMs ? '1' : '0',
+  });
+  return {
+    etag: metadata.etag,
     'cache-control': 'no-cache',
-    'x-fids-updated-at': updatedAt === null ? '' : String(updatedAt),
-    'x-fids-stale': stale ? '1' : '0',
+    ...statusHeaders(metadata, 'x-fids'),
+    ...statusHeaders(metadata.departures ?? metadata, 'x-fids-departures'),
+    ...statusHeaders(metadata.arrivals ?? metadata, 'x-fids-arrivals'),
   };
 }
