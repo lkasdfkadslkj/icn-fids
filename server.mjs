@@ -1,6 +1,7 @@
 // 정기적으로 API를 호출해 메모리에 저장하고, 화면에는 저장된 데이터만 내준다.
 // 공공데이터 API는 이 정기 수집만 호출한다. 브라우저 요청은 저장된 데이터를 읽기만 한다.
-import { createHash } from 'node:crypto';
+import { startKeepAlive } from './keep-alive.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -21,7 +22,7 @@ const HOST = process.env.HOST ?? (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 // Render 무료 인스턴스는 15분간 들어오는 요청이 없으면 꺼지고, 꺼지면 저장해 둔 목록과 게이트 변경 이력도 사라진다.
 // 그래서 자기 공개 주소로 5분마다 빈 요청을 보내 켜진 상태를 유지한다. Render가 아닌 곳에서는 보내지 않는다.
 const KEEP_ALIVE_URL = process.env.RENDER_EXTERNAL_URL;
-const KEEP_ALIVE_MS = 5 * 60 * 1000;
+const instance = randomUUID();
 
 const serviceKey =
   process.env.SERVICE_KEY ?? readFileSync(join(homedir(), '.config/icn-fids/key'), 'utf8').trim();
@@ -195,7 +196,7 @@ const server = createServer((req, res) => {
   }
   const logo = url.pathname.match(/^\/logos\/([A-Z0-9]{2})\.png$/);
   if (url.pathname === '/healthz') {
-    res.writeHead(204).end();
+    res.writeHead(204, { 'cache-control': 'no-store', 'x-fids-instance': instance }).end();
   } else if (url.pathname === '/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(page);
@@ -223,11 +224,9 @@ const server = createServer((req, res) => {
 
 restoreSnapshot();
 board = await renderBoard(state, airportNames);
-server.listen(PORT, HOST, () => console.log(`http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
+server.listen(PORT, HOST, () => {
+  console.log(`http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  startKeepAlive(KEEP_ALIVE_URL, instance);
+});
 poll();
 setInterval(poll, POLL_MS);
-if (KEEP_ALIVE_URL) {
-  setInterval(() => {
-    fetch(`${KEEP_ALIVE_URL}/healthz`, { signal: AbortSignal.timeout(30_000) }).catch((err) => console.error(`켜두기 요청 실패: ${err.message}`));
-  }, KEEP_ALIVE_MS);
-}

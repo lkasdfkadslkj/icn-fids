@@ -115,7 +115,7 @@ const listen = async (server) => { server.listen(0, '127.0.0.1'); await once(ser
 test('malformed requests return 400 without killing Node; 200 and 304 carry direction statuses', { timeout: 15_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'fids-http-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const file of ['server.mjs', 'collector.mjs', 'fids.mjs', 'index.html', 'tiles.json',
+  for (const file of ['server.mjs', 'keep-alive.mjs', 'collector.mjs', 'fids.mjs', 'index.html', 'tiles.json',
     'airplane-icon-white.svg', 'airplane-landing.svg', 'airports-ko.json', 'airports-local.json', 'airport-languages.json']) {
     await copyFile(join(root, file), join(dir, file));
   }
@@ -162,7 +162,11 @@ test('malformed requests return 400 without killing Node; 200 and 304 carry dire
     });
     assert.match(raw, /^HTTP\/1\.1 400/);
     assert.equal(child.exitCode, null);
-    assert.equal((await fetch(`${origin}/healthz`)).status, 204);
+    const health = await fetch(`${origin}/healthz`);
+    assert.equal(health.status, 204);
+    assert.equal(health.headers.get('cache-control'), 'no-store');
+    assert.ok(health.headers.get('x-fids-instance'));
+    assert.match(logs, /keep-alive.*disabled/);
   }
   const res = await fetch(`${origin}/api/flights`);
   assert.equal(res.status, 200);
